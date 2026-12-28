@@ -403,6 +403,7 @@ const imageGenerationService = new ImageGenerationService({
       botId,
       chatId,
       threadId,
+      replyToMessageId,
       prompt,
       presetKey,
       requestSnapshot,
@@ -413,16 +414,20 @@ const imageGenerationService = new ImageGenerationService({
         chatId,
         localFiles.map((file) => path.join(getDataDir(botId), "generations", file)),
         {
+          generationId,
           prompt,
           presetKey,
           requestSnapshot,
           threadId,
+          replyToMessageId,
           detailUrl: new URL(
             `/bots/${encodeURIComponent(botId)}/generations/unified/${encodeURIComponent(generationId)}`,
             env.BETTER_AUTH_URL,
           ).toString(),
         },
       ),
+    deleteMessage: ({ botId, chatId, messageId }) =>
+      botPool.deleteMessage(botId, chatId, messageId),
   },
 });
 botPool.setImageGenerationPort(imageGenerationService);

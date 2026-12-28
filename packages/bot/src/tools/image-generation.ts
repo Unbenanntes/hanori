@@ -251,12 +251,14 @@ export async function createImageGenerationTools({
             });
             if (result.accepted && awaitsImageConfirmation(result.generation)) {
               if (!api) return { pending_confirmation: true, generation_id: result.generation.id };
+              let confirmationMessageId: number | undefined;
               try {
-                const confirmationMessageId = await sendImageConfirmationMessage(
+                confirmationMessageId = await sendImageConfirmationMessage(
                   api,
                   getActor().chatId,
                   result.generation,
                   getActor().requestContext?.threadId,
+                  getActor().requestContext?.messageId,
                 );
                 const recorded = await port.recordConfirmationMessage?.(
                   getActor(),
@@ -265,6 +267,9 @@ export async function createImageGenerationTools({
                 );
                 if (recorded === false) throw new Error("image_confirmation_record_failed");
               } catch (error) {
+                if (confirmationMessageId !== undefined) {
+                  await api.deleteMessage(getActor().chatId, confirmationMessageId).catch(() => {});
+                }
                 await port.cancelConfirmation?.(getActor(), result.generation.id).catch(() => {});
                 throw error;
               }

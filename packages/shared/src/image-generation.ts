@@ -325,6 +325,18 @@ export type ImageDeliveryRetryResult =
       generation?: ImageGenerationView;
     };
 
+export type ImageOriginalFilesResult =
+  | {
+      ok: true;
+      files: string[];
+      threadId?: number;
+      deliveryMessageIds: number[];
+    }
+  | {
+      ok: false;
+      reason: "not_found" | "not_ready" | "files_missing";
+    };
+
 export interface ImageGenerationPort {
   editConfirmation?(
     actor: ImageGenerationActor,
@@ -362,6 +374,10 @@ export interface ImageGenerationPort {
     actor: ImageGenerationActor,
     generationId: string,
   ): Promise<ImageDeliveryRetryResult>;
+  getOriginalFiles?(
+    actor: ImageGenerationActor,
+    generationId: string,
+  ): Promise<ImageOriginalFilesResult>;
   listRoutes(
     actor: ImageGenerationActor,
     options?: { includePresets?: boolean },

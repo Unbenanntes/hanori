@@ -447,11 +447,13 @@ export class BotPool {
     chatId: number,
     files: string[],
     input: {
+      generationId?: string;
       prompt: string;
       detailUrl: string;
       presetKey?: string;
       requestSnapshot?: ImageGenerationRequestSnapshot;
       threadId?: number;
+      replyToMessageId?: number;
     },
   ): Promise<number[]> {
     const manager = this.managers.get(botId);
@@ -459,6 +461,12 @@ export class BotPool {
     if (!(manager instanceof BotManager))
       throw new ImageDeliveryError("not_sent", "IMAGES_UNSUPPORTED");
     return manager.sendImageFiles(chatId, files, input);
+  }
+
+  async deleteMessage(botId: string, chatId: number, messageId: number): Promise<void> {
+    const manager = this.managers.get(botId);
+    if (!(manager instanceof BotManager)) return;
+    await manager.deleteMessage(chatId, messageId);
   }
 
   async sendVideoFile(

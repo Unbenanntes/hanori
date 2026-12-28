@@ -214,11 +214,13 @@ export class BotManager implements IBotManager, TelegramRichMessageSender {
     chatId: number,
     files: string[],
     input: {
+      generationId?: string;
       prompt: string;
       detailUrl: string;
       presetKey?: string;
       requestSnapshot?: ImageGenerationRequestSnapshot;
       threadId?: number;
+      replyToMessageId?: number;
     },
   ): Promise<number[]> {
     if (!this.bot) throw new ImageDeliveryError("not_sent", "BOT_NOT_RUNNING", 15);
@@ -228,6 +230,11 @@ export class BotManager implements IBotManager, TelegramRichMessageSender {
       nsfwChecker: this.botConfig.nsfwChecker,
       nsfwThreshold: this.botConfig.nsfwThreshold,
     });
+  }
+
+  async deleteMessage(chatId: number, messageId: number): Promise<void> {
+    if (!this.bot) return;
+    await this.bot.api.deleteMessage(chatId, messageId);
   }
 
   async getTelegramMemberRole(

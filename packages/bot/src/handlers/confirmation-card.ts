@@ -9,11 +9,22 @@ export async function sendConfirmationCard(
   keyboard: InlineKeyboardMarkup,
   threadId?: number,
   parseMode?: "HTML",
+  replyToMessageId?: number,
 ): Promise<number> {
   const message = await api.sendMessage(chatId, text, {
     reply_markup: keyboard,
     ...(parseMode ? { parse_mode: parseMode } : {}),
     ...(threadId === undefined ? {} : { message_thread_id: threadId }),
+    ...(typeof replyToMessageId === "number" &&
+    Number.isSafeInteger(replyToMessageId) &&
+    replyToMessageId > 0
+      ? {
+          reply_parameters: {
+            message_id: replyToMessageId,
+            allow_sending_without_reply: true,
+          },
+        }
+      : {}),
   });
   return message.message_id;
 }

@@ -1,6 +1,6 @@
 import { InFlightTasks } from "../utils/in-flight-tasks.js";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Database } from "@cos-tool-bot/database";
 import type { NsfwChecker } from "@cos-tool-bot/bot";
@@ -17,6 +17,7 @@ import {
   type ImageCancellationResult,
   type ImageGenerationActor,
   type ImageDeliveryRetryResult,
+  type ImageOriginalFilesResult,
   type ImageGenerationAdmission,
   type ImageGenerationPort,
   type ImageGenerationReplyContext,
@@ -84,12 +85,14 @@ export interface ImageGenerationDelivery {
     botId: string;
     chatId: number;
     threadId?: number;
+    replyToMessageId?: number;
     userId: number;
     prompt: string;
     presetKey?: string;
     requestSnapshot?: ImageGenerationRequestSnapshot;
     localFiles: string[];
   }): Promise<number[]>;
+  deleteMessage?(input: { botId: string; chatId: number; messageId: number }): Promise<void>;
 }
 
 export interface ImageGenerationServiceOptions {
@@ -1273,6 +1276,54 @@ export class ImageGenerationService implements ImageGenerationPort {
     return this.execute(() => this.retryDeliveryImpl(actor, generationId));
   }
 
+  getOriginalFiles(
+    actor: ImageGenerationActor,
+    generationId: string,
+  ): Promise<ImageOriginalFilesResult> {
+    return this.execute(() => this.getOriginalFilesImpl(actor, generationId));
+  }
+
+  private async getOriginalFilesImpl(
+    actor: ImageGenerationActor,
+    generationId: string,
+  ): Promise<ImageOriginalFilesResult> {
+    const row = await this.getRow(generationId);
+    if (
+      !row ||
+      row.botId !== actor.botId ||
+      row.chatId !== actor.chatId ||
+      row.requestSnapshot?.requestContext?.threadId !== actor.requestContext?.threadId
+    ) {
+      return { ok: false, reason: "not_found" };
+    }
+    if (row.state !== "succeeded" || !row.deliveredAt) {
+      return { ok: false, reason: "not_ready" };
+    }
+    const dir = path.join(getDataDir(row.botId), "generations");
+    const files: string[] = [];
+    for (const file of row.localFiles) {
+      if (!file || path.basename(file) !== file) continue;
+      const fullPath = path.join(dir, file);
+      try {
+        const info = await stat(fullPath);
+        if (info.isFile() && info.size > 0 && info.size <= 45 * 1024 * 1024) {
+          files.push(fullPath);
+        }
+      } catch {
+        // Ignore missing or unreadable files.
+      }
+    }
+    if (files.length === 0) {
+      return { ok: false, reason: "files_missing" };
+    }
+    return {
+      ok: true,
+      files,
+      threadId: row.requestSnapshot?.requestContext?.threadId,
+      deliveryMessageIds: row.deliveryMessageIds,
+    };
+  }
+
   private async retryDeliveryImpl(
     actor: ImageGenerationActor,
     generationId: string,
@@ -1426,7 +1477,11 @@ export class ImageGenerationService implements ImageGenerationPort {
   ): Promise<ImageCancellationResult> {
     const row = await this.getRow(generationId);
     if (!row || !canAccess(actor, row)) return { ok: false, reason: "not_found" };
-    if (isPendingConfirmation(row)) return this.cancelConfirmationImpl(actor, generationId, row);
+    if (isPendingConfirmation(row)) {
+      const result = await this.cancelConfirmationImpl(actor, generationId, row);
+      if (result.ok) await this.deleteConfirmationCard(row);
+      return result;
+    }
     if (
       row.state === "cancel_requested" ||
       row.providerMetadata?.["cancellationState"] === "requested"
@@ -1561,8 +1616,9 @@ export class ImageGenerationService implements ImageGenerationPort {
           ),
         )
         .returning({ id: imageGenerations.id });
-      if (claimed && state === "cancelled" && row.usageReservationId) {
-        await this.refund(row.botId, row.usageReservationId);
+      if (claimed && state === "cancelled") {
+        if (row.usageReservationId) await this.refund(row.botId, row.usageReservationId);
+        await this.deleteConfirmationCard(row);
       }
       if (claimed) {
         await this.recordEvent(row.botId, generationId, "cancel_resolved", state, operation.state);
@@ -2243,6 +2299,7 @@ export class ImageGenerationService implements ImageGenerationPort {
       }
       if (state === "cancelled") {
         if (row.usageReservationId) await this.refund(row.botId, row.usageReservationId);
+        await this.deleteConfirmationCard(row);
         return;
       }
       if (state === "attention_required") return;
@@ -2545,6 +2602,7 @@ export class ImageGenerationService implements ImageGenerationPort {
         botId: row.botId,
         chatId: row.chatId,
         threadId: row.requestSnapshot?.requestContext?.threadId,
+        replyToMessageId: row.requestSnapshot?.requestContext?.messageId,
         userId: row.userId,
         prompt: row.prompt,
         presetKey: row.presetKey ?? undefined,
@@ -2617,6 +2675,31 @@ export class ImageGenerationService implements ImageGenerationPort {
       chatId: row.chatId,
       threadId: row.requestSnapshot?.requestContext?.threadId,
     });
+    await this.deleteConfirmationCard(row);
+  }
+
+  private async deleteConfirmationCard(row: GenerationRow): Promise<void> {
+    const messageId = row.providerMetadata?.["confirmationMessageId"];
+    if (
+      typeof messageId !== "number" ||
+      !Number.isSafeInteger(messageId) ||
+      messageId <= 0 ||
+      !this.delivery?.deleteMessage
+    ) {
+      return;
+    }
+    try {
+      await this.delivery.deleteMessage({
+        botId: row.botId,
+        chatId: row.chatId,
+        messageId,
+      });
+    } catch (error) {
+      this.logger.warn(
+        { botId: row.botId, generationId: row.id, messageId, err: error },
+        "Failed to delete image confirmation card",
+      );
+    }
   }
 
   private async canCreate(

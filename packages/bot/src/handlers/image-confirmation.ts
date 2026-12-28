@@ -1,4 +1,5 @@
 import { escapeHtml } from "../utils/format.js";
+import { sendOriginalImageDocuments } from "../utils/original-image-delivery.js";
 import { sendConfirmationCard } from "./confirmation-card.js";
 import type {
   ImageGenerationActor,
@@ -6,6 +7,7 @@ import type {
   ImageGenerationView,
 } from "@cos-tool-bot/shared";
 import type { Api } from "grammy";
+import type { InlineKeyboardMarkup } from "grammy/types";
 
 export interface ImageConfirmationOptions {
   api: Api;
@@ -24,12 +26,32 @@ interface CallbackContext {
       message_id: number;
       message_thread_id?: number;
       is_topic_message?: boolean;
+      reply_markup?: InlineKeyboardMarkup;
     };
   };
 }
 
 const pattern =
-  /^cos:image:([a-f0-9-]{36}):(confirm|cancel|edit|edit_prompt|apply|cancel_edit)(?::([1-9]\d{0,9}))?$/i;
+  /^cos:image:([a-f0-9-]{36}):(confirm|cancel|edit|edit_prompt|apply|cancel_edit|original)(?::([1-9]\d{0,9}))?$/i;
+
+function stripOriginalButton(
+  replyMarkup: InlineKeyboardMarkup | undefined,
+  generationId: string,
+): InlineKeyboardMarkup | undefined {
+  if (!replyMarkup?.inline_keyboard) return undefined;
+  const targetData = `cos:image:${generationId}:original`;
+  let removed = false;
+  const inline_keyboard = replyMarkup.inline_keyboard
+    .map((row) =>
+      row.filter((button) => {
+        const isTarget = "callback_data" in button && button.callback_data === targetData;
+        if (isTarget) removed = true;
+        return !isTarget;
+      }),
+    )
+    .filter((row) => row.length > 0);
+  return removed ? { inline_keyboard } : undefined;
+}
 
 function promptQuote(label: string, value: string, limit: number): string {
   const characters = Array.from(value);
@@ -121,6 +143,7 @@ export async function sendImageConfirmationMessage(
   chatId: number,
   generation: ImageGenerationView,
   threadId?: number,
+  replyToMessageId?: number,
 ): Promise<number> {
   if (!awaitsImageConfirmation(generation)) throw new Error("image_confirmation_unavailable");
   return sendConfirmationCard(
@@ -130,6 +153,7 @@ export async function sendImageConfirmationMessage(
     confirmationKeyboard(generation),
     threadId,
     "HTML",
+    replyToMessageId,
   );
 }
 
@@ -190,6 +214,7 @@ export function createImageConfirmationReplyHandler(options: ImageConfirmationOp
 }
 
 export function createImageConfirmationCallbackQueryHandler(options: ImageConfirmationOptions) {
+  const inFlightOriginalRequests = new Set<string>();
   return async (ctx: CallbackContext): Promise<boolean> => {
     const query = ctx.callbackQuery;
     if (!query.data?.startsWith("cos:image:")) return false;
@@ -216,6 +241,82 @@ export function createImageConfirmationCallbackQueryHandler(options: ImageConfir
     };
     const action = match[2];
     const generationId = match[1]!;
+    if (action === "original") {
+      if (!options.port.getOriginalFiles) {
+        await options.api.raw.answerCallbackQuery({
+          callback_query_id: query.id,
+          text: "当前版本不支持按需发送原图",
+          show_alert: true,
+        });
+        return true;
+      }
+      const key = `${chatId}:${generationId}`;
+      if (inFlightOriginalRequests.has(key)) {
+        await options.api.raw.answerCallbackQuery({
+          callback_query_id: query.id,
+          text: "原图正在发送中，请稍候…",
+        });
+        return true;
+      }
+      inFlightOriginalRequests.add(key);
+      try {
+        const filesResult = await options.port.getOriginalFiles(actor, generationId);
+        if (!filesResult.ok) {
+          const text =
+            filesResult.reason === "files_missing"
+              ? "原图文件已清理或不存在，请点击「查看任务详情」查看。"
+              : filesResult.reason === "not_ready"
+                ? "图片尚未生成完成，请稍后再试。"
+                : "找不到该图片的原图记录或无权查看。";
+          await options.api.raw.answerCallbackQuery({
+            callback_query_id: query.id,
+            text,
+            show_alert: true,
+          });
+          return true;
+        }
+        await options.api.raw.answerCallbackQuery({
+          callback_query_id: query.id,
+          text: "正在发送原图…",
+        });
+        const topic = threadId === undefined ? {} : { message_thread_id: threadId };
+        const anchorMessageId = filesResult.deliveryMessageIds[0] ?? query.message.message_id;
+        try {
+          await sendOriginalImageDocuments(
+            options.api,
+            chatId,
+            filesResult.files,
+            topic,
+            anchorMessageId,
+          );
+          const updatedMarkup = stripOriginalButton(query.message.reply_markup, generationId);
+          if (updatedMarkup) {
+            await options.api
+              .editMessageReplyMarkup(chatId, query.message.message_id, {
+                reply_markup: updatedMarkup,
+              })
+              .catch(() => {});
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const hint = message.includes("NSFW or unverified image documents")
+            ? "⚠️ 该图片命中安全遮罩策略，Telegram 文件不支持遮罩，请点击「查看任务详情」查看原图。"
+            : "⚠️ 原图发送失败，请稍后重试或点击「查看任务详情」查看。";
+          await options.api
+            .sendMessage(chatId, hint, {
+              ...topic,
+              reply_parameters: {
+                message_id: query.message.message_id,
+                allow_sending_without_reply: true,
+              },
+            })
+            .catch(() => {});
+        }
+        return true;
+      } finally {
+        inFlightOriginalRequests.delete(key);
+      }
+    }
     const current = await options.port.get(actor, generationId, { confirmationPreview: true });
     if (
       !current ||
@@ -337,6 +438,13 @@ export function createImageConfirmationCallbackQueryHandler(options: ImageConfir
       return true;
     }
     const accepted = "accepted" in result ? result.accepted : result.ok;
+    if (action === "cancel" && accepted) {
+      const deleted = await options.api
+        .deleteMessage(chatId, query.message.message_id)
+        .then(() => true)
+        .catch(() => false);
+      if (deleted) return true;
+    }
     let generation = result.generation;
     if (action === "confirm" && !accepted) {
       const current = await options.port.get(actor, match[1]!, { confirmationPreview: true });

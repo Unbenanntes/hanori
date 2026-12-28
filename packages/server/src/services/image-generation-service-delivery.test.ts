@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { getDataDir } from "@cos-tool-bot/shared/file-validation";
 import type { Database } from "@cos-tool-bot/database";
 import { ImageDeliveryError } from "@cos-tool-bot/shared";
@@ -33,6 +34,7 @@ function setup(overrides: Record<string, unknown> = {}) {
   });
   const deps = createDependencies();
   const deliver = vi.fn().mockResolvedValue([123]);
+  const deleteMessage = vi.fn().mockResolvedValue(undefined);
   const events: Record<string, unknown>[] = [];
   let failReceiptWrite = false;
   const db = {
@@ -82,9 +84,11 @@ function setup(overrides: Record<string, unknown> = {}) {
       }),
     })),
   } as unknown as Database;
-  const options = { ...deps, db, delivery: { deliver } } as unknown as ConstructorParameters<
-    typeof ImageGenerationService
-  >[0];
+  const options = {
+    ...deps,
+    db,
+    delivery: { deliver, deleteMessage },
+  } as unknown as ConstructorParameters<typeof ImageGenerationService>[0];
   const service = new ImageGenerationService(options);
   const deliverRow = (target = service) =>
     (
@@ -97,6 +101,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     deps,
     db,
     deliver,
+    deleteMessage,
     service,
     options,
     events,
@@ -109,13 +114,25 @@ function setup(overrides: Record<string, unknown> = {}) {
 
 describe("image delivery provenance and safe recovery", () => {
   it("persists real receipts with the original topic and never repeats a delivered image", async () => {
-    const { row, deliver, deliverRow, service, events } = setup();
+    const { row, deliver, deleteMessage, deliverRow, service, events } = setup({
+      providerMetadata: { deliveryState: "pending", confirmationMessageId: 901 },
+    });
     await deliverRow();
     await deliverRow();
     expect(deliver).toHaveBeenCalledOnce();
     expect(deliver).toHaveBeenCalledWith(
-      expect.objectContaining({ generationId: row.id, chatId: -100, threadId: 73 }),
+      expect.objectContaining({
+        generationId: row.id,
+        chatId: -100,
+        threadId: 73,
+        replyToMessageId: 7,
+      }),
     );
+    expect(deleteMessage).toHaveBeenCalledExactlyOnceWith({
+      botId: row.botId,
+      chatId: -100,
+      messageId: 901,
+    });
     await expect(service.get(ACTOR, row.id)).resolves.toMatchObject({
       state: "succeeded",
       deliveryState: "delivered",
@@ -129,6 +146,82 @@ describe("image delivery provenance and safe recovery", () => {
         metadata: expect.objectContaining({ deliveryMessageIds: [123], threadId: 73 }),
       }),
     );
+  });
+
+  it("keeps delivery succeeded even when deleting the confirmation card fails", async () => {
+    const { row, deleteMessage, deliverRow, service } = setup({
+      providerMetadata: { deliveryState: "pending", confirmationMessageId: 902 },
+    });
+    deleteMessage.mockRejectedValueOnce(new Error("message to delete not found"));
+    await expect(deliverRow()).resolves.toBeUndefined();
+    expect(deleteMessage).toHaveBeenCalledWith({
+      botId: row.botId,
+      chatId: -100,
+      messageId: 902,
+    });
+    await expect(service.get(ACTOR, row.id)).resolves.toMatchObject({
+      state: "succeeded",
+      deliveryState: "delivered",
+      deliveryMessageIds: [123],
+    });
+  });
+
+  it("deletes the confirmation card when a pending confirmation is cancelled via service.cancel", async () => {
+    const { row, deleteMessage, service } = setup({
+      state: "awaiting_approval",
+      approvalState: "required",
+      providerOperationId: null,
+      providerMetadata: { confirmationMessageId: 903 },
+    });
+    await expect(service.cancel(ACTOR, row.id)).resolves.toMatchObject({
+      ok: true,
+      generation: expect.objectContaining({ state: "cancelled" }),
+    });
+    expect(deleteMessage).toHaveBeenCalledExactlyOnceWith({
+      botId: row.botId,
+      chatId: -100,
+      messageId: 903,
+    });
+  });
+
+  it("resolves on-demand original files for same-chat members and enforces chat/topic isolation", async () => {
+    const botId = `bot-orig-${randomUUID()}`;
+    const generationsDir = path.join(getDataDir(botId), "generations");
+    const filePath = path.join(generationsDir, "orig-0.png");
+    await mkdir(generationsDir, { recursive: true });
+    await writeFile(filePath, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const { row, service } = setup({
+      botId,
+      state: "succeeded",
+      deliveredAt: new Date("2026-12-28T00:00:00.000Z"),
+      deliveryMessageIds: [321],
+      localFiles: ["orig-0.png"],
+    });
+
+    try {
+      const chatMember = {
+        ...ACTOR,
+        botId,
+        userId: 9999,
+        isBotAdmin: false,
+        requestContext: { threadId: 73 },
+      };
+      await expect(service.getOriginalFiles(chatMember, row.id)).resolves.toEqual({
+        ok: true,
+        files: [filePath],
+        threadId: 73,
+        deliveryMessageIds: [321],
+      });
+
+      await expect(
+        service.getOriginalFiles({ ...chatMember, chatId: -999 }, row.id),
+      ).resolves.toEqual({ ok: false, reason: "not_found" });
+      await expect(
+        service.getOriginalFiles({ ...chatMember, requestContext: { threadId: 74 } }, row.id),
+      ).resolves.toEqual({ ok: false, reason: "not_found" });
+    } finally {
+      await rm(getDataDir(botId), { recursive: true, force: true });
+    }
   });
 
   it("does not resend an ambiguous failure on restart, after the claim expires, or across workers", async () => {

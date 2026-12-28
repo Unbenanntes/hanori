@@ -28,7 +28,7 @@ import { autoRetry } from "@grammyjs/auto-retry";
 import { sequentialize } from "@grammyjs/runner";
 import { stream } from "@grammyjs/stream";
 import { Bot, GrammyError, HttpError, InlineKeyboard, InputFile, Api } from "grammy";
-import type { InputMediaDocument, InputMediaPhoto } from "grammy/types";
+import type { InputMediaPhoto } from "grammy/types";
 import type { Logger } from "pino";
 import { type BackupResult, createBackupCommand } from "./commands/backup.js";
 import { createApiKeyCommand } from "./commands/api-key.js";
@@ -86,6 +86,7 @@ import type { NsfwChecker } from "./services/nsfw-checker.js";
 import { formatImageGenerationCaption } from "./utils/image-generation-delivery.js";
 
 export { sendMediaConfirmationMessage } from "./handlers/media-confirmation.js";
+export { sendOriginalImageDocuments } from "./utils/original-image-delivery.js";
 
 export type AiReplyBotConfig = Omit<
   AiReplyConfig,
@@ -160,9 +161,7 @@ export interface BotConfig {
   harness?: HarnessBotPort;
 }
 
-const MAX_ORIGINAL_DOCUMENT_BYTES = 45 * 1024 * 1024;
 const PHOTO_PREVIEW_REENCODE_THRESHOLD_BYTES = 2 * 1024 * 1024;
-const ORIGINAL_IMAGE_DOCUMENT_CAPTION = "📎 原图文件（未压缩）";
 
 async function preparePhotoPreviewInputFile(file: string): Promise<InputFile> {
   try {
@@ -181,86 +180,19 @@ async function preparePhotoPreviewInputFile(file: string): Promise<InputFile> {
   return new InputFile(file);
 }
 
-async function sendOriginalImageDocuments(
-  deliveryApi: Api,
-  chatId: number,
-  files: string[],
-  topic: { message_thread_id?: number },
-  anchorMessageId: number | undefined,
-): Promise<void> {
-  const existingFiles: string[] = [];
-  for (const file of files) {
-    try {
-      const info = await stat(file);
-      if (info.isFile() && info.size > 0 && info.size <= MAX_ORIGINAL_DOCUMENT_BYTES) {
-        existingFiles.push(file);
-      }
-    } catch {
-      // Skip nonexistent or unreadable files.
-    }
-  }
-  if (existingFiles.length === 0) return;
-
-  const replyOptions = anchorMessageId
-    ? {
-        reply_parameters: {
-          message_id: anchorMessageId,
-          allow_sending_without_reply: true,
-        },
-      }
-    : {};
-
-  if (existingFiles.length === 1) {
-    await deliveryApi
-      .sendDocument(chatId, new InputFile(existingFiles[0]!), {
-        ...topic,
-        disable_notification: true,
-        caption: ORIGINAL_IMAGE_DOCUMENT_CAPTION,
-        ...replyOptions,
-      })
-      .catch(() => {});
-    return;
-  }
-
-  for (let offset = 0; offset < existingFiles.length; offset += 10) {
-    const batch = existingFiles.slice(offset, offset + 10);
-    if (batch.length === 1) {
-      await deliveryApi
-        .sendDocument(chatId, new InputFile(batch[0]!), {
-          ...topic,
-          disable_notification: true,
-          caption: ORIGINAL_IMAGE_DOCUMENT_CAPTION,
-          ...replyOptions,
-        })
-        .catch(() => {});
-      continue;
-    }
-    const documents: InputMediaDocument[] = batch.map((file, index) => ({
-      type: "document",
-      media: new InputFile(file),
-      ...(index === 0 ? { caption: ORIGINAL_IMAGE_DOCUMENT_CAPTION } : {}),
-    }));
-    await deliveryApi
-      .sendMediaGroup(chatId, documents, {
-        ...topic,
-        disable_notification: true,
-        ...replyOptions,
-      })
-      .catch(() => {});
-  }
-}
-
 export async function sendLocalImageFiles(
   api: Api,
   chatId: number,
   files: string[],
   input: {
+    generationId?: string;
     prompt: string;
     detailUrl: string;
     presetKey?: string;
     requestSnapshot?: ImageGenerationRequestSnapshot;
     receiptConfig?: ImageGenerationReceiptConfig;
     threadId?: number;
+    replyToMessageId?: number;
     nsfwChecker?: NsfwChecker;
     nsfwThreshold?: number;
   },
@@ -293,6 +225,17 @@ export async function sendLocalImageFiles(
     }
   });
   const topic = input.threadId === undefined ? {} : { message_thread_id: input.threadId };
+  const replyOptions =
+    typeof input.replyToMessageId === "number" &&
+    Number.isSafeInteger(input.replyToMessageId) &&
+    input.replyToMessageId > 0
+      ? {
+          reply_parameters: {
+            message_id: input.replyToMessageId,
+            allow_sending_without_reply: true,
+          },
+        }
+      : {};
   const send = async <T>(operation: () => Promise<T>): Promise<T> => {
     try {
       return await operation();
@@ -319,17 +262,20 @@ export async function sendLocalImageFiles(
       files.length > 1 && !receiptConfig.albumNoticeEnabled ? input.detailUrl : undefined,
   }).html;
   const detailButton = new InlineKeyboard().url("查看任务详情", input.detailUrl);
+  if (input.generationId) {
+    detailButton.text("查看原图", `cos:image:${input.generationId}:original`);
+  }
   if (files.length === 1) {
     const photoPreview = await preparePhotoPreviewInputFile(files[0]!);
     const message = await send(() =>
       deliveryApi.sendPhoto(chatId, photoPreview, {
         ...topic,
+        ...replyOptions,
         caption,
         parse_mode: "HTML",
         reply_markup: detailButton,
       }),
     );
-    await sendOriginalImageDocuments(deliveryApi, chatId, [files[0]!], topic, message.message_id);
     return [message.message_id];
   }
   const photoPreviews = await Promise.all(files.map((file) => preparePhotoPreviewInputFile(file)));
@@ -338,7 +284,9 @@ export async function sendLocalImageFiles(
     media: photoPreview,
     ...(index === 0 ? { caption, parse_mode: "HTML" as const } : {}),
   }));
-  const messages = await send(() => deliveryApi.sendMediaGroup(chatId, media, topic));
+  const messages = await send(() =>
+    deliveryApi.sendMediaGroup(chatId, media, { ...topic, ...replyOptions }),
+  );
   if (receiptConfig.albumNoticeEnabled) {
     await deliveryApi
       .sendMessage(chatId, receiptConfig.albumNoticeText, {
@@ -355,7 +303,6 @@ export async function sendLocalImageFiles(
       })
       .catch(() => {});
   }
-  await sendOriginalImageDocuments(deliveryApi, chatId, files, topic, messages[0]?.message_id);
   return messages.map((message) => message.message_id);
 }
 
