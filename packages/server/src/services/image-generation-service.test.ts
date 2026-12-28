@@ -148,6 +148,254 @@ describe("generation library admission", () => {
     expect(deps.pixai.startGeneration).not.toHaveBeenCalled();
   });
 
+  it("projects Tsubaki 3.5 / Flash presets with default flag, summary, and resolutionChoices", async () => {
+    const deps = createDependencies();
+    deps.pixai.listPresets.mockResolvedValue([
+      {
+        key: "tsubaki-35-flash",
+        name: "Tsubaki 3.5 Flash 快速试画风",
+        description: "低成本快速试画风",
+        autoApproval: { eligible: true },
+        parameters: {
+          modelVersionId: "2088487252071792482",
+          aspectRatio: "3:5",
+          size: "1k",
+          batchSize: 1,
+          resolutionPolicy: {
+            mode: "guided",
+            recommendedKey: "portrait-m",
+            choices: [
+              { key: "portrait-m", label: "竖图 M", aspectRatio: "3:5", width: 768, height: 1280 },
+              {
+                key: "landscape-m",
+                label: "横图 M",
+                aspectRatio: "16:9",
+                width: 1280,
+                height: 720,
+              },
+            ],
+          },
+        },
+      },
+      {
+        key: "tsubaki-35-pro",
+        name: "Tsubaki 3.5 正式出图",
+        description: "主力高质量出图",
+        autoApproval: { eligible: true },
+        parameters: {
+          modelVersionId: "2084181602237314823",
+          mode: "pro",
+          modelFocus: "female",
+          aspectRatio: "3:5",
+          size: "1.5k",
+          batchSize: 1,
+          resolutionPolicy: {
+            mode: "guided",
+            recommendedKey: "portrait-xl",
+            choices: [
+              {
+                key: "portrait-xl",
+                label: "竖图 XL",
+                aspectRatio: "3:5",
+                width: 1104,
+                height: 1824,
+              },
+              {
+                key: "landscape-xl",
+                label: "横图 XL",
+                aspectRatio: "16:9",
+                width: 1888,
+                height: 1056,
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    const service = new ImageGenerationService({
+      db: {
+        select: () =>
+          query([
+            {
+              config: {
+                ...DEFAULT_IMAGE_GOVERNANCE_CONFIG,
+                routes: [
+                  {
+                    ...DEFAULT_IMAGE_GOVERNANCE_CONFIG.routes[0]!,
+                    defaultPresetKey: "tsubaki-35-pro",
+                  },
+                ],
+              },
+            },
+          ]),
+      } as unknown as Database,
+      ...deps,
+    } as unknown as ConstructorParameters<typeof ImageGenerationService>[0]);
+
+    const presets = await service.listPresets(ACTOR, "anime_illustration");
+    expect(presets.map((p) => p.key)).toEqual(["tsubaki-35-pro", "tsubaki-35-flash"]);
+    expect(presets[0]).toMatchObject({
+      key: "tsubaki-35-pro",
+      isDefault: true,
+      model: "Tsubaki 3.5",
+      mode: "pro",
+      modelFocus: "female",
+      recommendedResolutionKey: "portrait-xl",
+    });
+    expect(presets[0]?.summary).toContain("[默认预设]");
+    expect(presets[0]?.summary).toContain("Tsubaki 3.5");
+    expect(presets[0]?.summary).toContain("landscape-xl(1888×1056)");
+    expect(presets[1]).toMatchObject({
+      key: "tsubaki-35-flash",
+      model: "Tsubaki 3.5 Flash",
+      mode: "fast",
+    });
+
+    const routes = await service.listRoutes(ACTOR, { includePresets: false });
+    expect(routes[0]).toMatchObject({
+      defaultPresetKey: "tsubaki-35-pro",
+      defaultPresets: { mcp_pixai: "tsubaki-35-pro" },
+    });
+  });
+
+  it("validates resolutionKey and forwards it through confirmation to prepareGeneration", async () => {
+    const deps = createDependencies();
+    deps.pixai.listPresets.mockResolvedValue([
+      {
+        key: "tsubaki-35-pro",
+        name: "Tsubaki 3.5 正式出图",
+        autoApproval: { eligible: true },
+        parameters: {
+          modelVersionId: "2084181602237314823",
+          mode: "pro",
+          batchSize: 1,
+          resolutionPolicy: {
+            mode: "guided",
+            recommendedKey: "portrait-xl",
+            choices: [
+              {
+                key: "portrait-xl",
+                label: "竖图 XL",
+                aspectRatio: "3:5",
+                width: 1104,
+                height: 1824,
+              },
+              {
+                key: "landscape-xl",
+                label: "横图 XL",
+                aspectRatio: "16:9",
+                width: 1888,
+                height: 1056,
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    const prepareGeneration = vi.fn().mockResolvedValue({
+      planId: "plan-1",
+      approvalRequired: false,
+      value: { normalizedInput: { width: 1888, height: 1056 } },
+    });
+    const pixai = {
+      ...deps.pixai,
+      prepareGeneration,
+      startGeneration: vi.fn().mockResolvedValue({
+        operationId: "op-1",
+        state: "running",
+        terminal: false,
+      }),
+    };
+    let storedRow: ReturnType<typeof generationRow> | null = null;
+    const db = {
+      select: () => ({
+        from: (table: unknown) => {
+          const tableName =
+            typeof table === "object" && table !== null
+              ? Object.values(table as Record<symbol, unknown>).join("")
+              : "";
+          const isConfig =
+            typeof table === "object" &&
+            table !== null &&
+            "config" in (table as Record<string, unknown>);
+          void tableName;
+          return query(isConfig ? [] : storedRow ? [storedRow] : []);
+        },
+      }),
+      insert: () => ({
+        values: vi.fn((row: Record<string, unknown>) => {
+          if ("prompt" in row) {
+            storedRow = generationRow({
+              ...(row as Partial<ReturnType<typeof generationRow>>),
+              id: String(row["id"]),
+              providerOperationId: null,
+              state: "preparing",
+            });
+          }
+          return Promise.resolve();
+        }),
+      }),
+      update: () => ({
+        set: (patch: Record<string, unknown>) => ({
+          where: () => {
+            if (storedRow) {
+              applyGenerationMutation(storedRow, patch);
+            }
+            return {
+              returning: () => Promise.resolve(storedRow ? [{ id: storedRow.id }] : []),
+            };
+          },
+        }),
+      }),
+    } as unknown as Database;
+    const service = new ImageGenerationService({
+      db,
+      ...deps,
+      pixai,
+    } as unknown as ConstructorParameters<typeof ImageGenerationService>[0]);
+
+    // Reject unknown resolutionKey cleanly before creating a task.
+    await expect(
+      service.create(ACTOR, {
+        purpose: "anime_illustration",
+        prompt: "sunset",
+        presetKey: "tsubaki-35-pro",
+        resolutionKey: "nonexistent-size",
+      }),
+    ).resolves.toMatchObject({ accepted: false, reason: "invalid_request" });
+
+    // Create with confirmation required: preview shows resolved model & dimensions.
+    const pending = await service.create(
+      { ...ACTOR, imageConfirmationPolicy: "always" },
+      {
+        purpose: "anime_illustration",
+        prompt: "sunset wallpaper",
+        presetKey: "tsubaki-35-pro",
+        resolutionKey: "landscape-xl",
+      },
+    );
+    expect(pending.accepted).toBe(true);
+    if (!pending.accepted) return;
+    expect(pending.generation.confirmationPreview).toMatchObject({
+      modelId: "Tsubaki 3.5",
+      size: "1888×1056",
+      aspectRatio: "16:9",
+      quality: "pro",
+      resolutionKey: "landscape-xl",
+    });
+
+    // Confirming preserves resolutionKey and does NOT send dynamic parameters to PixAI.
+    const confirmed = await service.confirm(ACTOR, pending.generation.id, 1);
+    expect(confirmed.accepted).toBe(true);
+    expect(prepareGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        presetKey: "tsubaki-35-pro",
+        resolutionKey: "landscape-xl",
+        prompt: "sunset wallpaper",
+      }),
+    );
+  });
+
   it("deduplicates resolved defaults and materials while retaining distinct provider inputs", async () => {
     const deps = createDependencies();
     deps.pixai.listPresets.mockResolvedValue([

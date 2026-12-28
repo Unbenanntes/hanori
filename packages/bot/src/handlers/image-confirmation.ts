@@ -58,7 +58,13 @@ export function imageConfirmationText(generation: ImageGenerationView, suffix?: 
             : []),
           [
             preview.modelId && `模型：${escapeHtml(preview.modelId)}`,
-            `尺寸：${escapeHtml(preview.size ?? "默认")}`,
+            `尺寸：${escapeHtml(
+              preview.size
+                ? preview.resolutionKey
+                  ? `${preview.size} (${preview.resolutionKey})`
+                  : preview.size
+                : (preview.resolutionKey ?? "默认"),
+            )}`,
             `比例：${escapeHtml(preview.aspectRatio ?? "默认")}`,
             `质量：${escapeHtml(preview.quality ?? "默认")}`,
           ]

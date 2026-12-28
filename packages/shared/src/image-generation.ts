@@ -57,12 +57,32 @@ export interface ImageGenerationActor {
   imageConfirmationPolicy?: "always" | "never";
 }
 
+export interface ImagePresetResolutionChoice {
+  key: string;
+  label: string;
+  aspectRatio?: string;
+  width?: number;
+  height?: number;
+  recommended?: boolean;
+}
+
 export interface ImagePreset {
   key: string;
   label: string;
   description?: string;
   provider: ImageProviderRoute;
   autoApproved: boolean;
+  isDefault?: boolean;
+  model?: string;
+  mode?: string;
+  modelFocus?: string;
+  batchSize?: number;
+  aspectRatio?: string;
+  width?: number;
+  height?: number;
+  recommendedResolutionKey?: string;
+  resolutionChoices?: ImagePresetResolutionChoice[];
+  summary?: string;
 }
 
 export interface ImageBackendConfig {
@@ -81,6 +101,7 @@ export interface ImageRouteCapabilities {
   }>;
   availableBackends?: ImageProviderRoute[];
   defaultBackendId?: ImageProviderRoute;
+  defaultPresets?: Partial<Record<ImageProviderRoute, string>>;
   purpose: ImagePurpose;
   provider: ImageProviderRoute;
   enabled: boolean;
@@ -157,6 +178,7 @@ export interface CreateImageRequest {
   prompt: string;
   routingIntent?: "explicit" | "semantic";
   presetKey?: string;
+  resolutionKey?: string;
   negativePrompt?: string;
   seed?: number;
 }
@@ -185,6 +207,7 @@ export interface ImageGenerationRequestSnapshot {
   quality?: string;
   materials?: GenerationMaterialSnapshot;
   presetKey?: string;
+  resolutionKey?: string;
   modelId?: string;
   modelVersionId?: string;
   width?: number;
@@ -227,7 +250,7 @@ export interface ImageGenerationView {
   approval: ImageApprovalState;
   confirmationPreview?: Pick<
     ImageGenerationRequestSnapshot,
-    "size" | "aspectRatio" | "quality" | "modelId"
+    "size" | "aspectRatio" | "quality" | "modelId" | "resolutionKey"
   > & { prompt: string; negativePrompt?: string };
   confirmationVersion?: number;
   confirmationSeed?: number;

@@ -88,10 +88,19 @@ export async function createImageGenerationTools({
           "用户要求画指定虚构角色或作品角色时，不得自动绑定请求者本人或其默认代表形象。personTelegramId 仅在本次明确要求本人/某位群友时填写；“帮我画”“给我画”只表示请求者，不表示画本人。",
           "用户明确指定已保存角色、群友形象或提示词资产时，通过 materials 传递已检索确认的 id；不要把群友身份或 NSFW 模式当作模型可自行推断的默认值。",
           "服务端会重新校验 Bot 隔离、角色可见性、安全设置和 pinned 注入；明确选择的素材优先，冲突的 pinned 资产应通过 excludedAssetIds 排除。",
-          ...routes.map(
-            (route) =>
-              `${route.purpose}: ${route.label}。${route.useWhen}。默认供应商 ${route.defaultBackendId ?? route.provider}；可用供应商 ${(route.availableBackends ?? [route.provider]).join(", ")}`,
-          ),
+          "预设选择规则：若用户未明确要求切换模型、低成本试画风（如 Flash）或指定其他预设，必须优先使用管理员配置的默认预设（可直接省略 presetKey），不要沿用聊天历史里的旧预设。需要查看各预设能做什么、切换试画风或按场景选画幅（resolutionKey）时，先调用 list_image_presets。",
+          ...routes.map((route) => {
+            const defaultPresetEntries = Object.entries(route.defaultPresets ?? {})
+              .filter(([, key]) => Boolean(key))
+              .map(([backend, key]) => `${backend}=${key}`);
+            const defaultPresetText =
+              defaultPresetEntries.length > 0
+                ? `；默认预设 ${defaultPresetEntries.join(", ")}`
+                : route.defaultPresetKey
+                  ? `；默认预设 ${route.defaultPresetKey}`
+                  : "";
+            return `${route.purpose}: ${route.label}。${route.useWhen}。默认供应商 ${route.defaultBackendId ?? route.provider}；可用供应商 ${(route.availableBackends ?? [route.provider]).join(", ")}${defaultPresetText}`;
+          }),
           ...routes.flatMap((route) =>
             (route.backendCapabilities ?? []).map(
               (capabilities) =>
@@ -120,7 +129,21 @@ export async function createImageGenerationTools({
               .describe(
                 "GPT/Gemini 可动态指定模型、尺寸和质量，或 Gemini 的 aspectRatio/imageSize；省略走连接默认值，不必选择预设。以路由的 backendCapabilities 参数说明为准。PixAI/legacy 后端不支持此字段。",
               ),
-            presetKey: z.string().min(1).max(128).optional().describe("已列出的预设 key"),
+            presetKey: z
+              .string()
+              .min(1)
+              .max(128)
+              .optional()
+              .describe(
+                "可选预设 key。用户未明确指定其他模型/试画风（如 Flash）时请省略以使用默认预设；切换预设前先调用 list_image_presets 查看每个预设的说明与 isDefault 标记。",
+              ),
+            resolutionKey: z
+              .string()
+              .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)
+              .optional()
+              .describe(
+                "可选 PixAI 预设尺寸 key（当 list_image_presets 返回了该预设的 resolutionChoices 时，可按需求选择横图/方图/竖图/2K 等，如 landscape-xl、square-xl；省略使用预设默认推荐尺寸）。",
+              ),
             negativePrompt: z
               .string()
               .max(4_000)
@@ -163,6 +186,7 @@ export async function createImageGenerationTools({
             routingIntent,
             prompt,
             presetKey,
+            resolutionKey,
             parameters,
             negativePrompt,
             seed,
@@ -179,6 +203,7 @@ export async function createImageGenerationTools({
               prompt,
               ...(materials ? { materials: materials as GenerationMaterialSelection } : {}),
               ...(presetKey ? { presetKey } : {}),
+              ...(resolutionKey ? { resolutionKey } : {}),
               ...(parameters ? { parameters } : {}),
               ...(negativePrompt ? { negativePrompt } : {}),
               ...(seed !== undefined ? { seed } : {}),
@@ -213,7 +238,7 @@ export async function createImageGenerationTools({
       }),
       list_image_presets: tool({
         description:
-          "列出当前用户在当前会话可用的图片预设。PixAI 创建前优先调用；GPT/Gemini 预设可选。",
+          "列出当前用户在当前会话可用的图片预设，返回每个预设的默认标记（isDefault，默认预设排在首位）、能力摘要（summary）、详细用途说明（description）、模型/模式及可选尺寸列表（resolutionChoices）。PixAI 创建前优先调用以了解各预设用途；GPT/Gemini 预设可选。",
         inputSchema: zodToAiSchema(
           z.object({
             purpose: purposeSchema.optional(),

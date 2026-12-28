@@ -244,11 +244,24 @@ export class ImageGenerationService implements ImageGenerationPort {
             };
           }),
       );
+      const defaultBackend = route.defaultBackendId ?? providerForPurpose(route.purpose);
+      const defaultPresets: Partial<Record<ImageProviderRoute, string>> = {};
+      for (const binding of this.routeBackends(route)) {
+        if (!binding.enabled || !availableBackends.includes(binding.backendId)) continue;
+        const resolvedDefault =
+          binding.defaultPresetKey ??
+          (binding.backendId === defaultBackend ? route.defaultPresetKey : undefined);
+        if (resolvedDefault) defaultPresets[binding.backendId] = resolvedDefault;
+      }
       result.push({
         ...route,
         backendCapabilities,
-        provider: route.defaultBackendId ?? providerForPurpose(route.purpose),
+        provider: defaultBackend,
         availableBackends,
+        ...(Object.keys(defaultPresets).length ? { defaultPresets } : {}),
+        ...(defaultPresets[defaultBackend]
+          ? { defaultPresetKey: defaultPresets[defaultBackend] }
+          : {}),
         enabled:
           route.enabled &&
           availableBackends.length > 0 &&
@@ -366,6 +379,11 @@ export class ImageGenerationService implements ImageGenerationPort {
             );
             return [];
           });
+        const routeDefaultBackend = route.defaultBackendId ?? providerForPurpose(route.purpose);
+        const bindingDefaultPresetKey =
+          binding.defaultPresetKey ??
+          (binding.backendId === routeDefaultBackend ? route.defaultPresetKey : undefined);
+        const bindingPresets: ImagePreset[] = [];
         for (const item of raw) {
           const preset = projectPixaiPreset(item);
           if (
@@ -373,8 +391,19 @@ export class ImageGenerationService implements ImageGenerationPort {
             (binding.allowedPresetKeys.length && !binding.allowedPresetKeys.includes(preset.key))
           )
             continue;
-          result.push({ ...preset, provider: binding.backendId });
+          const isDefault = Boolean(
+            bindingDefaultPresetKey && preset.key === bindingDefaultPresetKey,
+          );
+          const enriched: ImagePreset = {
+            ...preset,
+            provider: binding.backendId,
+            ...(isDefault ? { isDefault: true } : {}),
+          };
+          enriched.summary = buildPresetSummary(enriched);
+          bindingPresets.push(enriched);
         }
+        bindingPresets.sort((a, b) => Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)));
+        result.push(...bindingPresets);
       }
     }
     return result;
@@ -525,6 +554,38 @@ export class ImageGenerationService implements ImageGenerationPort {
       return { accepted: false, reason: "invalid_request", message: "Select an allowed preset" };
     }
 
+    const rawResolutionKey = request.resolutionKey?.trim();
+    if (rawResolutionKey && provider !== "mcp_pixai") {
+      return {
+        accepted: false,
+        reason: "invalid_request",
+        message: "resolutionKey is only supported for PixAI presets",
+      };
+    }
+    if (rawResolutionKey && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(rawResolutionKey)) {
+      return {
+        accepted: false,
+        reason: "invalid_request",
+        message: "Invalid resolutionKey format",
+      };
+    }
+    const selectedPreset = presetKey
+      ? presets.find((preset) => preset.key === presetKey)
+      : undefined;
+    const resolutionChoices = selectedPreset?.resolutionChoices;
+    if (rawResolutionKey && resolutionChoices?.length) {
+      if (!resolutionChoices.some((choice) => choice.key === rawResolutionKey)) {
+        return {
+          accepted: false,
+          reason: "invalid_request",
+          message: `Invalid resolutionKey "${rawResolutionKey}". Allowed: ${resolutionChoices.map((c) => c.key).join(", ")}`,
+        };
+      }
+    }
+    const selectedResolution = resolutionChoices?.find(
+      (choice) => choice.key === (rawResolutionKey ?? selectedPreset?.recommendedResolutionKey),
+    );
+
     const requiresConfirmation = actor.imageConfirmationPolicy !== "never";
 
     // A model may repeat create_image with a new tool call id or spell out a default.
@@ -548,6 +609,7 @@ export class ImageGenerationService implements ImageGenerationPort {
                 ],
                 prompt,
                 presetKey,
+                rawResolutionKey ?? null,
                 request.negativePrompt || null,
                 request.seed ?? null,
               ]),
@@ -604,6 +666,18 @@ export class ImageGenerationService implements ImageGenerationPort {
       ...confirmation?.requestSnapshot,
       ...(request.routingIntent ? { routingIntent: request.routingIntent } : {}),
       ...(presetKey ? { presetKey } : {}),
+      ...(rawResolutionKey ? { resolutionKey: rawResolutionKey } : {}),
+      ...(!nativeImages && selectedPreset?.model ? { modelId: selectedPreset.model } : {}),
+      ...(!nativeImages && selectedPreset?.mode ? { quality: selectedPreset.mode } : {}),
+      ...(!nativeImages && (selectedResolution?.width ?? selectedPreset?.width)
+        ? { width: selectedResolution?.width ?? selectedPreset?.width }
+        : {}),
+      ...(!nativeImages && (selectedResolution?.height ?? selectedPreset?.height)
+        ? { height: selectedResolution?.height ?? selectedPreset?.height }
+        : {}),
+      ...(!nativeImages && (selectedResolution?.aspectRatio ?? selectedPreset?.aspectRatio)
+        ? { aspectRatio: selectedResolution?.aspectRatio ?? selectedPreset?.aspectRatio }
+        : {}),
       ...dynamic.data,
       ...(dynamic.data.model ? { modelId: dynamic.data.model } : {}),
       ...(confirmation?.requestSnapshot?.requestContext !== undefined ||
@@ -722,6 +796,7 @@ export class ImageGenerationService implements ImageGenerationPort {
     try {
       prepared = await adapter.prepareGeneration({
         ...(presetKey ? { presetKey } : {}),
+        ...(rawResolutionKey ? { resolutionKey: rawResolutionKey } : {}),
         ...dynamic.data,
         prompt,
         ...(request.negativePrompt ? { negativePrompt: request.negativePrompt } : {}),
@@ -833,15 +908,18 @@ export class ImageGenerationService implements ImageGenerationPort {
           ? row.providerMetadata["confirmationDraftPrompt"]
           : row.prompt;
       const confirmedActor = { ...actor, imageConfirmationPolicy: "never" as const };
-      const parameters = Object.fromEntries(
-        Object.entries({
-          model: snapshot.modelId,
-          size: snapshot.size,
-          quality: snapshot.quality,
-          aspectRatio: snapshot.aspectRatio,
-          imageSize: snapshot.imageSize,
-        }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
-      );
+      const isNativeProvider = row.provider === "mcp_openai" || row.provider === "mcp_gemini";
+      const parameters = isNativeProvider
+        ? Object.fromEntries(
+            Object.entries({
+              model: snapshot.modelId,
+              size: snapshot.size,
+              quality: snapshot.quality,
+              aspectRatio: snapshot.aspectRatio,
+              imageSize: snapshot.imageSize,
+            }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+          )
+        : {};
       return this.createImpl(
         {
           ...confirmedActor,
@@ -861,6 +939,7 @@ export class ImageGenerationService implements ImageGenerationPort {
           materials: { skipLibrary: true },
           routingIntent: snapshot.routingIntent,
           ...(row.presetKey ? { presetKey: row.presetKey } : {}),
+          ...(snapshot.resolutionKey ? { resolutionKey: snapshot.resolutionKey } : {}),
           ...(row.negativePrompt ? { negativePrompt: row.negativePrompt } : {}),
           ...(draftSeed === null || draftSeed === undefined ? {} : { seed: draftSeed }),
           ...(Object.keys(parameters).length ? { parameters } : {}),
@@ -2525,6 +2604,7 @@ function toView(row: GenerationRow, preview = false): ImageGenerationView {
             aspectRatio: row.requestSnapshot?.aspectRatio,
             quality: row.requestSnapshot?.quality,
             modelId: row.requestSnapshot?.modelId,
+            resolutionKey: row.requestSnapshot?.resolutionKey,
           },
         }
       : {}),
@@ -2558,17 +2638,124 @@ function providerForPurpose(purpose: "anime_illustration" | "general_image"): Im
   return purpose === "anime_illustration" ? "mcp_pixai" : "general_backend";
 }
 
+const KNOWN_PIXAI_MODEL_NAMES: Record<string, string> = {
+  "2084181602237314823": "Tsubaki 3.5",
+  "2088487252071792482": "Tsubaki 3.5 Flash",
+  "2024383379556065549": "Tsubaki.3",
+  "2050048243034896798": "Tsubaki.3 Flash",
+  "1983308862240288769": "Tsubaki.2",
+  "1861558740588989558": "Haruka v2",
+  "1954632828118619567": "Hoshino v2",
+};
+
+const PIXAI_FLASH_MODEL_IDS = new Set(["2088487252071792482", "2050048243034896798"]);
+
+function buildPresetSummary(preset: ImagePreset): string {
+  const parts: string[] = [];
+  if (preset.isDefault) parts.push("[默认预设]");
+  if (preset.model) parts.push(preset.model);
+  if (preset.mode) parts.push(preset.mode);
+  if (preset.modelFocus) parts.push(`focus=${preset.modelFocus}`);
+  if (preset.batchSize && preset.batchSize > 1) parts.push(`${preset.batchSize}张`);
+  if (preset.resolutionChoices?.length) {
+    const sizes = preset.resolutionChoices
+      .map((choice) => {
+        const dims =
+          choice.width && choice.height ? `${choice.width}×${choice.height}` : choice.aspectRatio;
+        const detail = [dims, choice.recommended ? "默认" : undefined].filter(Boolean).join(",");
+        return detail ? `${choice.key}(${detail})` : choice.key;
+      })
+      .join(", ");
+    parts.push(`可选 resolutionKey: ${sizes}`);
+  } else if (preset.width && preset.height) {
+    parts.push(
+      preset.aspectRatio
+        ? `${preset.aspectRatio} ${preset.width}×${preset.height}`
+        : `${preset.width}×${preset.height}`,
+    );
+  } else if (preset.aspectRatio) {
+    parts.push(preset.aspectRatio);
+  }
+  const head = parts.join(" · ");
+  if (preset.description && head) return `${head} | ${preset.description}`;
+  return preset.description ?? head;
+}
+
 export function projectPixaiPreset(value: unknown): ImagePreset | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   const key = typeof record["key"] === "string" ? record["key"] : record["presetKey"];
   if (typeof key !== "string" || !key) return null;
-  const autoApproval =
-    typeof record["autoApproval"] === "object" &&
-    record["autoApproval"] !== null &&
-    !Array.isArray(record["autoApproval"])
-      ? (record["autoApproval"] as Record<string, unknown>)
+  const autoApproval = isPlainRecord(record["autoApproval"]) ? record["autoApproval"] : undefined;
+  const parameters = isPlainRecord(record["parameters"]) ? record["parameters"] : undefined;
+  const rawModelId =
+    typeof parameters?.["modelVersionId"] === "string"
+      ? parameters["modelVersionId"]
+      : typeof parameters?.["model"] === "string"
+        ? parameters["model"]
+        : undefined;
+  const model = rawModelId ? (KNOWN_PIXAI_MODEL_NAMES[rawModelId] ?? rawModelId) : undefined;
+  const mode =
+    typeof parameters?.["mode"] === "string" && parameters["mode"]
+      ? parameters["mode"]
+      : rawModelId && PIXAI_FLASH_MODEL_IDS.has(rawModelId)
+        ? "fast"
+        : undefined;
+  const modelFocus =
+    typeof parameters?.["modelFocus"] === "string" && parameters["modelFocus"]
+      ? parameters["modelFocus"]
       : undefined;
+  const batchSize =
+    typeof parameters?.["batchSize"] === "number" && Number.isFinite(parameters["batchSize"])
+      ? parameters["batchSize"]
+      : undefined;
+
+  const resolutionPolicy = isPlainRecord(parameters?.["resolutionPolicy"])
+    ? parameters["resolutionPolicy"]
+    : undefined;
+  const recommendedResolutionKey =
+    typeof resolutionPolicy?.["recommendedKey"] === "string"
+      ? resolutionPolicy["recommendedKey"]
+      : undefined;
+  const rawChoices = Array.isArray(resolutionPolicy?.["choices"])
+    ? resolutionPolicy["choices"]
+    : undefined;
+  const resolutionChoices = rawChoices
+    ?.map((choice) => {
+      if (!isPlainRecord(choice) || typeof choice["key"] !== "string" || !choice["key"])
+        return null;
+      const choiceKey = choice["key"];
+      return {
+        key: choiceKey,
+        label: typeof choice["label"] === "string" && choice["label"] ? choice["label"] : choiceKey,
+        ...(typeof choice["aspectRatio"] === "string"
+          ? { aspectRatio: choice["aspectRatio"] }
+          : {}),
+        ...(typeof choice["width"] === "number" && Number.isFinite(choice["width"])
+          ? { width: choice["width"] }
+          : {}),
+        ...(typeof choice["height"] === "number" && Number.isFinite(choice["height"])
+          ? { height: choice["height"] }
+          : {}),
+        ...(recommendedResolutionKey && choiceKey === recommendedResolutionKey
+          ? { recommended: true }
+          : {}),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+  const recommendedChoice = resolutionChoices?.find((c) => c.recommended) ?? resolutionChoices?.[0];
+  const width =
+    (typeof parameters?.["width"] === "number" && Number.isFinite(parameters["width"])
+      ? parameters["width"]
+      : undefined) ?? recommendedChoice?.width;
+  const height =
+    (typeof parameters?.["height"] === "number" && Number.isFinite(parameters["height"])
+      ? parameters["height"]
+      : undefined) ?? recommendedChoice?.height;
+  const aspectRatio =
+    (typeof parameters?.["aspectRatio"] === "string" ? parameters["aspectRatio"] : undefined) ??
+    recommendedChoice?.aspectRatio;
+
   return {
     key,
     label:
@@ -2583,6 +2770,15 @@ export function projectPixaiPreset(value: unknown): ImagePreset | null {
       autoApproval?.["eligible"] === true ||
       record["autoApproved"] === true ||
       record["approvalRequired"] === false,
+    ...(model ? { model } : {}),
+    ...(mode ? { mode } : {}),
+    ...(modelFocus ? { modelFocus } : {}),
+    ...(batchSize !== undefined ? { batchSize } : {}),
+    ...(aspectRatio ? { aspectRatio } : {}),
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    ...(recommendedResolutionKey ? { recommendedResolutionKey } : {}),
+    ...(resolutionChoices?.length ? { resolutionChoices } : {}),
   };
 }
 

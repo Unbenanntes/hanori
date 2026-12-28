@@ -243,4 +243,40 @@ describe("available image routes", () => {
     expect(tools.cancel_image_generation).toBeDefined();
     expect(tools.inspect_replied_image_generation).toBeDefined();
   });
+
+  it("advertises configured defaultPresetKey and forwards resolutionKey", async () => {
+    const create = vi.fn().mockResolvedValue({ accepted: false, reason: "disabled" });
+    const port = {
+      create,
+      listRoutes: vi.fn().mockResolvedValue([
+        {
+          ...route("anime_illustration", true),
+          defaultPresetKey: "tsubaki-35-pro",
+          defaultPresets: { mcp_pixai: "tsubaki-35-pro" },
+        },
+      ]),
+      listPresets: vi.fn(),
+    } as unknown as ImageGenerationPort;
+    const tools = await createImageGenerationTools({ port, getActor: () => routingActor });
+
+    expect(tools.create_image?.description).toContain("默认预设 mcp_pixai=tsubaki-35-pro");
+    expect(tools.create_image?.description).toContain("优先使用管理员配置的默认预设");
+
+    await (tools.create_image as unknown as ExecutableTool).execute(
+      {
+        purpose: "anime_illustration",
+        routingIntent: "semantic",
+        prompt: "wide sunset landscape",
+        resolutionKey: "landscape-xl",
+      },
+      { abortSignal: new AbortController().signal },
+    );
+
+    expect(create).toHaveBeenCalledWith(routingActor, {
+      purpose: "anime_illustration",
+      routingIntent: "semantic",
+      prompt: "wide sunset landscape",
+      resolutionKey: "landscape-xl",
+    });
+  });
 });
