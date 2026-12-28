@@ -1834,8 +1834,10 @@ export class ImageGenerationService implements ImageGenerationPort {
         const artifacts: PixaiMcpArtifactData[] = result.images.map((image) =>
           backend.artifacts.readInline(image),
         );
-        for (const link of result.resourceLinks) {
-          artifacts.push(await backend.artifacts.download(link));
+        if (artifacts.length < result.resourceLinks.length) {
+          for (const link of result.resourceLinks) {
+            artifacts.push(await backend.artifacts.download(link));
+          }
         }
         const first = dedupeArtifacts(artifacts)[0];
         if (!first) throw new Error(`Image provider ${provider} returned no image`);
@@ -2086,11 +2088,19 @@ export class ImageGenerationService implements ImageGenerationPort {
       const data: PixaiMcpArtifactData[] = result.images.map((image) =>
         this.backend(row.provider, row.providerMetadata).artifacts.readInline(image),
       );
-      for (const link of result.resourceLinks)
-        data.push(await this.backend(row.provider, row.providerMetadata).artifacts.download(link));
+      if (data.length < result.resourceLinks.length) {
+        for (const link of result.resourceLinks) {
+          data.push(
+            await this.backend(row.provider, row.providerMetadata).artifacts.download(link),
+          );
+        }
+      }
       await this.completeWithArtifacts(row, dedupeArtifacts(data));
-    } catch {
-      this.logger.warn({ generationId: id }, "Image operation recovery deferred");
+    } catch (error) {
+      this.logger.warn(
+        { generationId: id, code: sanitizedProviderErrorCode(error) },
+        "Image operation recovery deferred",
+      );
       this.scheduleAdvance(id, 15_000);
     }
   }

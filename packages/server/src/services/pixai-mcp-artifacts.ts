@@ -52,8 +52,8 @@ export class PixaiMcpArtifactReader {
     this.origin = options.endpoint ? new URL(options.endpoint).origin : undefined;
     this.authProvider = options.authProvider;
     this.fetchFn = options.fetch ?? fetch;
-    this.maxBytes = options.maxBytes ?? 5 * 1024 * 1024;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.maxBytes = options.maxBytes ?? 20 * 1024 * 1024;
+    this.timeoutMs = options.timeoutMs ?? 45_000;
     this.maxRedirects = options.maxRedirects ?? 3;
     this.allowedMimeTypes = options.allowedMimeTypes ?? DEFAULT_ALLOWED_MIME_TYPES;
   }
@@ -191,7 +191,7 @@ function isRedirect(status: number): boolean {
 
 function isCanonicalBase64(value: string): boolean {
   if (value.length === 0 || value.length % 4 !== 0) return false;
-  return /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value);
+  return /^[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 
 function messageForCode(code: PixaiMcpArtifactErrorCode): string {

@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import sharp from "sharp";
 import { createQuoteCommands } from "./commands/quote.js";
 import { QuoteService, type QuoteDependencies } from "./services/quote-service.js";
 export { QuoteService, type QuoteDependencies } from "./services/quote-service.js";
@@ -157,7 +158,25 @@ export interface BotConfig {
 }
 
 const MAX_ORIGINAL_DOCUMENT_BYTES = 45 * 1024 * 1024;
+const PHOTO_PREVIEW_REENCODE_THRESHOLD_BYTES = 2 * 1024 * 1024;
 const ORIGINAL_IMAGE_DOCUMENT_CAPTION = "📎 原图文件（未压缩）";
+
+async function preparePhotoPreviewInputFile(file: string): Promise<InputFile> {
+  try {
+    const info = await stat(file);
+    if (info.isFile() && info.size > PHOTO_PREVIEW_REENCODE_THRESHOLD_BYTES) {
+      const previewBytes = await sharp(file, { limitInputPixels: 40_000_000 })
+        .rotate()
+        .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 92 })
+        .toBuffer();
+      return new InputFile(previewBytes, "preview.jpg");
+    }
+  } catch {
+    // Fall back to sending the original file directly when preview conversion is unavailable.
+  }
+  return new InputFile(file);
+}
 
 async function sendOriginalImageDocuments(
   deliveryApi: Api,
@@ -298,8 +317,9 @@ export async function sendLocalImageFiles(
   }).html;
   const detailButton = new InlineKeyboard().url("查看任务详情", input.detailUrl);
   if (files.length === 1) {
+    const photoPreview = await preparePhotoPreviewInputFile(files[0]!);
     const message = await send(() =>
-      deliveryApi.sendPhoto(chatId, new InputFile(files[0]!), {
+      deliveryApi.sendPhoto(chatId, photoPreview, {
         ...topic,
         caption,
         parse_mode: "HTML",
@@ -309,9 +329,10 @@ export async function sendLocalImageFiles(
     await sendOriginalImageDocuments(deliveryApi, chatId, [files[0]!], topic, message.message_id);
     return [message.message_id];
   }
-  const media: InputMediaPhoto[] = files.map((file, index) => ({
+  const photoPreviews = await Promise.all(files.map((file) => preparePhotoPreviewInputFile(file)));
+  const media: InputMediaPhoto[] = photoPreviews.map((photoPreview, index) => ({
     type: "photo",
-    media: new InputFile(file),
+    media: photoPreview,
     ...(index === 0 ? { caption, parse_mode: "HTML" as const } : {}),
   }));
   const messages = await send(() => deliveryApi.sendMediaGroup(chatId, media, topic));

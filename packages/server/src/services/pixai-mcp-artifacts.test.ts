@@ -100,4 +100,16 @@ describe("PixaiMcpArtifactReader", () => {
       artifactReader.download({ type: "resource_link", uri: artifactUrl, name: "result" }),
     ).rejects.not.toThrow(/secret/);
   });
+
+  it("decodes multi-megabyte inline original images without regex stack overflow", () => {
+    const fourMiB = Buffer.alloc(4 * 1024 * 1024, 0x42);
+    const artifactReader = reader(vi.fn(), 20 * 1024 * 1024);
+    const result = artifactReader.readInline({
+      type: "image",
+      data: fourMiB.toString("base64"),
+      mimeType: "image/png",
+    });
+    expect(result.bytes.byteLength).toBe(fourMiB.byteLength);
+    expect(result.mimeType).toBe("image/png");
+  });
 });

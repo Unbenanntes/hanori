@@ -91,7 +91,7 @@ export class ImageMcpConnectionService {
     this.artifacts = new PixaiMcpArtifactReader({
       endpoint,
       authProvider: this.provider,
-      maxBytes: this.connectionId === "default" ? 5 * 1024 * 1024 : 20 * 1024 * 1024,
+      maxBytes: 20 * 1024 * 1024,
     });
   }
 
