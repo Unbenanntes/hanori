@@ -82,7 +82,7 @@ function fixture(options?: {
 }
 
 describe("ImageGenerationService PixAI task inspection & preset saving", () => {
-  it("enforces bot admin role for inspect, preset creation, and LoRA search", async () => {
+  it("enforces bot admin role for inspect and preset creation, while allowing eligible members to search LoRAs", async () => {
     const { service, pixai } = fixture();
     const member = { ...ACTOR, isBotAdmin: false, isDelegatedGroupAdmin: true };
 
@@ -97,12 +97,23 @@ describe("ImageGenerationService PixAI task inspection & preset saving", () => {
       error: "Only bot admins can inspect PixAI tasks or save presets",
     });
     await expect(service.searchPixaiLoras(member, { keyword: "ink" })).resolves.toEqual({
-      ok: false,
-      error: "Only bot admins can inspect PixAI tasks or save presets",
+      ok: true,
+      items: [{ id: "lora-1", name: "Watercolor LoRA" }],
     });
 
     expect(pixai.inspectPixaiTask).not.toHaveBeenCalled();
     expect(pixai.createPresetFromTask).not.toHaveBeenCalled();
+    expect(pixai.searchPixaiLoras).toHaveBeenCalledWith({ keyword: "ink" });
+  });
+
+  it("blocks LoRA search when image generation is disabled for the chat", async () => {
+    const { service, pixai } = fixture();
+    const member = { ...ACTOR, isBotAdmin: false, isDelegatedGroupAdmin: false };
+
+    await expect(service.searchPixaiLoras(member, { keyword: "ink" })).resolves.toEqual({
+      ok: false,
+      error: "Image generation is not enabled for this chat",
+    });
     expect(pixai.searchPixaiLoras).not.toHaveBeenCalled();
   });
 

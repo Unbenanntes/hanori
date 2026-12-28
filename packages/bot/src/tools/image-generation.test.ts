@@ -280,7 +280,7 @@ describe("available image routes", () => {
     });
   });
 
-  it("exposes PixAI task inspection, preset saving, and LoRA search tools only to bot admins", async () => {
+  it("exposes PixAI task inspection and preset saving only to bot admins, while exposing LoRA search to members", async () => {
     const inspectPixaiTask = vi.fn().mockResolvedValue({ ok: true, task: { id: "2094" } });
     const savePresetFromTask = vi.fn().mockResolvedValue({ ok: true, preset: { key: "soft-ink" } });
     const searchPixaiLoras = vi.fn().mockResolvedValue({ ok: true, items: [] });
@@ -294,7 +294,7 @@ describe("available image routes", () => {
     const memberTools = await createImageGenerationTools({ port, getActor: () => routingActor });
     expect(memberTools.inspect_pixai_task).toBeUndefined();
     expect(memberTools.save_image_preset_from_task).toBeUndefined();
-    expect(memberTools.search_pixai_loras).toBeUndefined();
+    expect(memberTools.search_pixai_loras).toBeDefined();
 
     const adminActor: ImageGenerationActor = { ...routingActor, isBotAdmin: true };
     const adminTools = await createImageGenerationTools({ port, getActor: () => adminActor });
