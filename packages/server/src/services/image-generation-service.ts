@@ -24,6 +24,7 @@ import {
   type ImageGenerationState,
   type ImageGenerationView,
   type ImageGovernanceConfig,
+  type ImageLoraInput,
   type ImagePreset,
   type ImageProviderRoute,
   type ImagePurpose,
@@ -586,6 +587,104 @@ export class ImageGenerationService implements ImageGenerationPort {
       (choice) => choice.key === (rawResolutionKey ?? selectedPreset?.recommendedResolutionKey),
     );
 
+    let resolvedExtraLoras: ImageLoraInput[] | undefined;
+    if (request.loras && request.loras.length > 0) {
+      if (provider !== "mcp_pixai") {
+        return {
+          accepted: false,
+          reason: "invalid_request",
+          message: "loras is only supported for PixAI generations",
+        };
+      }
+      if (request.loras.length > 15) {
+        return {
+          accepted: false,
+          reason: "invalid_request",
+          message: "At most 15 LoRAs can be attached",
+        };
+      }
+      const normalizedById = new Map<string, ImageLoraInput>();
+      for (const rawLora of request.loras) {
+        const rawRef = rawLora.modelId?.trim();
+        if (!rawRef) {
+          return {
+            accepted: false,
+            reason: "invalid_request",
+            message: "LoRA modelId or PixAI URL is required",
+          };
+        }
+        const rawWeight = rawLora.weight ?? 0.7;
+        if (!Number.isFinite(rawWeight) || rawWeight < 0 || rawWeight > 1) {
+          return {
+            accepted: false,
+            reason: "invalid_request",
+            message: "LoRA weight must be between 0 and 1",
+          };
+        }
+        const weight = Number(rawWeight.toFixed(2));
+        const looksLikeUrl = /^https?:\/\//i.test(rawRef);
+        const looksLikeId = /^[A-Za-z0-9_-]{4,128}$/.test(rawRef);
+        if (!looksLikeUrl && !looksLikeId) {
+          return {
+            accepted: false,
+            reason: "invalid_request",
+            message: `Invalid LoRA modelId or URL: ${rawRef}`,
+          };
+        }
+
+        let resolvedId = rawRef;
+        let resolvedTitle = rawLora.title?.trim() || undefined;
+        let resolvedTriggerWords = rawLora.triggerWords?.trim() || undefined;
+
+        if (adapter && (looksLikeUrl || !resolvedTitle)) {
+          try {
+            const resolved = await adapter.resolvePixaiModel(rawRef);
+            if (typeof resolved["versionId"] === "string" && resolved["versionId"].trim()) {
+              resolvedId = resolved["versionId"].trim();
+            }
+            if (
+              !resolvedTitle &&
+              typeof resolved["title"] === "string" &&
+              resolved["title"].trim()
+            ) {
+              resolvedTitle = resolved["title"].trim();
+            }
+            if (
+              resolvedTriggerWords === undefined &&
+              typeof resolved["triggerWords"] === "string" &&
+              resolved["triggerWords"].trim()
+            ) {
+              resolvedTriggerWords = resolved["triggerWords"].trim();
+            }
+          } catch {
+            if (looksLikeUrl) {
+              return {
+                accepted: false,
+                reason: "invalid_request",
+                message: `无法解析 PixAI LoRA 链接：${rawRef}`,
+              };
+            }
+          }
+        }
+
+        if (!/^[A-Za-z0-9_-]{4,128}$/.test(resolvedId)) {
+          return {
+            accepted: false,
+            reason: "invalid_request",
+            message: `Resolved LoRA version ID is invalid: ${resolvedId}`,
+          };
+        }
+
+        normalizedById.set(resolvedId, {
+          modelId: resolvedId,
+          weight,
+          ...(resolvedTitle ? { title: resolvedTitle } : {}),
+          ...(resolvedTriggerWords ? { triggerWords: resolvedTriggerWords } : {}),
+        });
+      }
+      resolvedExtraLoras = [...normalizedById.values()];
+    }
+
     const requiresConfirmation = actor.imageConfirmationPolicy !== "never";
 
     // A model may repeat create_image with a new tool call id or spell out a default.
@@ -610,6 +709,7 @@ export class ImageGenerationService implements ImageGenerationPort {
                 prompt,
                 presetKey,
                 rawResolutionKey ?? null,
+                resolvedExtraLoras ?? null,
                 request.negativePrompt || null,
                 request.seed ?? null,
               ]),
@@ -667,6 +767,7 @@ export class ImageGenerationService implements ImageGenerationPort {
       ...(request.routingIntent ? { routingIntent: request.routingIntent } : {}),
       ...(presetKey ? { presetKey } : {}),
       ...(rawResolutionKey ? { resolutionKey: rawResolutionKey } : {}),
+      ...(resolvedExtraLoras?.length ? { extraLoras: resolvedExtraLoras } : {}),
       ...(!nativeImages && selectedPreset?.model ? { modelId: selectedPreset.model } : {}),
       ...(!nativeImages && selectedPreset?.mode ? { quality: selectedPreset.mode } : {}),
       ...(!nativeImages && (selectedResolution?.width ?? selectedPreset?.width)
@@ -797,6 +898,15 @@ export class ImageGenerationService implements ImageGenerationPort {
       prepared = await adapter.prepareGeneration({
         ...(presetKey ? { presetKey } : {}),
         ...(rawResolutionKey ? { resolutionKey: rawResolutionKey } : {}),
+        ...(resolvedExtraLoras?.length
+          ? {
+              extraLoras: resolvedExtraLoras.map((lora) => ({
+                modelId: lora.modelId,
+                weight: lora.weight ?? 0.7,
+                ...(lora.triggerWords ? { triggerWords: lora.triggerWords } : {}),
+              })),
+            }
+          : {}),
         ...dynamic.data,
         prompt,
         ...(request.negativePrompt ? { negativePrompt: request.negativePrompt } : {}),
@@ -940,6 +1050,7 @@ export class ImageGenerationService implements ImageGenerationPort {
           routingIntent: snapshot.routingIntent,
           ...(row.presetKey ? { presetKey: row.presetKey } : {}),
           ...(snapshot.resolutionKey ? { resolutionKey: snapshot.resolutionKey } : {}),
+          ...(snapshot.extraLoras?.length ? { loras: snapshot.extraLoras } : {}),
           ...(row.negativePrompt ? { negativePrompt: row.negativePrompt } : {}),
           ...(draftSeed === null || draftSeed === undefined ? {} : { seed: draftSeed }),
           ...(Object.keys(parameters).length ? { parameters } : {}),
@@ -1685,6 +1796,38 @@ export class ImageGenerationService implements ImageGenerationPort {
     };
   }
 
+  resolvePixaiModel(
+    actor: ImageGenerationActor,
+    rawInput: string,
+  ): Promise<Record<string, unknown>> {
+    return this.execute(() => this.resolvePixaiModelImpl(actor, rawInput));
+  }
+
+  private async resolvePixaiModelImpl(
+    actor: ImageGenerationActor,
+    rawInput: string,
+  ): Promise<Record<string, unknown>> {
+    const config = await this.getConfig(actor.botId);
+    if (!(await this.canCreate(actor, config))) {
+      return { ok: false, error: "Image generation is not enabled for this chat" };
+    }
+    const trimmed = rawInput.trim();
+    if (!trimmed) {
+      return { ok: false, error: "input is required" };
+    }
+    try {
+      const result = await this.backend("mcp_pixai").adapter.resolvePixaiModel(trimmed);
+      return {
+        ok: true,
+        ...(redactDiagnostic(result) as Record<string, unknown>),
+      };
+    } catch (error) {
+      const code = sanitizedProviderErrorCode(error);
+      this.logger.warn({ code, botId: actor.botId }, "PixAI model resolution failed");
+      return { ok: false, error: code };
+    }
+  }
+
   searchPixaiLoras(
     actor: ImageGenerationActor,
     input: {
@@ -1704,8 +1847,9 @@ export class ImageGenerationService implements ImageGenerationPort {
       size?: number;
     },
   ): Promise<Record<string, unknown>> {
-    if (!actor.isBotAdmin) {
-      return { ok: false, error: "Only bot admins can inspect PixAI tasks or save presets" };
+    const config = await this.getConfig(actor.botId);
+    if (!(await this.canCreate(actor, config))) {
+      return { ok: false, error: "Image generation is not enabled for this chat" };
     }
     try {
       const result = await this.backend("mcp_pixai").adapter.searchPixaiLoras({
@@ -2836,6 +2980,9 @@ function toView(row: GenerationRow, preview = false): ImageGenerationView {
             quality: row.requestSnapshot?.quality,
             modelId: row.requestSnapshot?.modelId,
             resolutionKey: row.requestSnapshot?.resolutionKey,
+            ...(row.requestSnapshot?.extraLoras?.length
+              ? { extraLoras: row.requestSnapshot.extraLoras }
+              : {}),
           },
         }
       : {}),

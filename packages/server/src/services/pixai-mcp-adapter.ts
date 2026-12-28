@@ -178,6 +178,11 @@ export class PixaiMcpAdapter {
     return expectRecord(response.result, "result");
   }
 
+  async resolvePixaiModel(input: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    const response = await this.client.resolvePixaiModel(input, signal);
+    return expectRecord(response.result, "result");
+  }
+
   async createPresetFromTask(
     input: PixaiCreatePresetFromTaskInput,
     signal?: AbortSignal,

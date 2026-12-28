@@ -20,6 +20,7 @@ export const PIXAI_MCP_TOOL_NAMES = [
   "get_result",
   "cancel_task",
   "inspect_pixai_task",
+  "resolve_pixai_model",
   "create_preset_from_task",
   "search_pixai_loras",
 ] as const;
@@ -292,6 +293,13 @@ export class PixaiMcpClient {
     signal?: AbortSignal,
   ): Promise<PixaiMcpToolResponse<T>> {
     return this.call<T>("inspect_pixai_task", { taskId }, signal);
+  }
+
+  resolvePixaiModel<T = unknown>(
+    input: string,
+    signal?: AbortSignal,
+  ): Promise<PixaiMcpToolResponse<T>> {
+    return this.call<T>("resolve_pixai_model", { input }, signal);
   }
 
   createPresetFromTask<T = unknown>(

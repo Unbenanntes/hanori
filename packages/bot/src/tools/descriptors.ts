@@ -278,6 +278,7 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
   { name: "list_image_presets", effect: "read_only" },
   { name: "get_image_generation", effect: "read_only" },
   { name: "inspect_pixai_task", statusLabel: "🔍 查看 PixAI 任务...", effect: "read_only" },
+  { name: "resolve_pixai_model", statusLabel: "🔗 解析 PixAI LoRA...", effect: "read_only" },
   { name: "save_image_preset_from_task", statusLabel: "💾 保存画风预设...", effect: "mutating" },
   { name: "search_pixai_loras", statusLabel: "🔎 搜索 PixAI LoRA...", effect: "read_only" },
 ];

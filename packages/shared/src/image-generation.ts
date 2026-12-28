@@ -168,6 +168,15 @@ export function parseImageDynamicParameters(value: unknown): ImageDynamicParamet
   return result as ImageDynamicParameters;
 }
 
+export interface ImageLoraInput {
+  /** PixAI LoRA version ID or pixai.art/model/<id>[/<versionId>] URL. */
+  modelId: string;
+  /** Weight in [0, 1], defaults to 0.7. */
+  weight?: number;
+  triggerWords?: string;
+  title?: string;
+}
+
 export interface CreateImageRequest {
   /** Host-supplied correlation, never a model input. */
   toolCallId?: string;
@@ -179,6 +188,7 @@ export interface CreateImageRequest {
   routingIntent?: "explicit" | "semantic";
   presetKey?: string;
   resolutionKey?: string;
+  loras?: ImageLoraInput[];
   negativePrompt?: string;
   seed?: number;
 }
@@ -208,6 +218,7 @@ export interface ImageGenerationRequestSnapshot {
   materials?: GenerationMaterialSnapshot;
   presetKey?: string;
   resolutionKey?: string;
+  extraLoras?: ImageLoraInput[];
   modelId?: string;
   modelVersionId?: string;
   width?: number;
@@ -250,7 +261,7 @@ export interface ImageGenerationView {
   approval: ImageApprovalState;
   confirmationPreview?: Pick<
     ImageGenerationRequestSnapshot,
-    "size" | "aspectRatio" | "quality" | "modelId" | "resolutionKey"
+    "size" | "aspectRatio" | "quality" | "modelId" | "resolutionKey" | "extraLoras"
   > & { prompt: string; negativePrompt?: string };
   confirmationVersion?: number;
   confirmationSeed?: number;
@@ -372,6 +383,7 @@ export interface ImageGenerationPort {
   ): Promise<ImagePreset[]>;
   cancel(actor: ImageGenerationActor, generationId: string): Promise<ImageCancellationResult>;
   inspectPixaiTask?(actor: ImageGenerationActor, taskId: string): Promise<Record<string, unknown>>;
+  resolvePixaiModel?(actor: ImageGenerationActor, input: string): Promise<Record<string, unknown>>;
   savePresetFromTask?(
     actor: ImageGenerationActor,
     input: {

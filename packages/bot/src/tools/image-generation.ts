@@ -89,6 +89,7 @@ export async function createImageGenerationTools({
           "用户明确指定已保存角色、群友形象或提示词资产时，通过 materials 传递已检索确认的 id；不要把群友身份或 NSFW 模式当作模型可自行推断的默认值。",
           "服务端会重新校验 Bot 隔离、角色可见性、安全设置和 pinned 注入；明确选择的素材优先，冲突的 pinned 资产应通过 excludedAssetIds 排除。",
           "预设选择规则：若用户未明确要求切换模型、低成本试画风（如 Flash）或指定其他预设，必须优先使用管理员配置的默认预设（可直接省略 presetKey），不要沿用聊天历史里的旧预设。需要查看各预设能做什么、切换试画风或按场景选画幅（resolutionKey）时，先调用 list_image_presets。",
+          "临时叠加 LoRA：用户发来 PixAI LoRA 链接（https://pixai.art/model/...）、版本 ID 或要求挂某个画风/角色 LoRA 时，直接通过 loras 参数传入（可先用 resolve_pixai_model / search_pixai_loras 查询名称与默认触发词，并把触发词写入 prompt 或 triggerWords）；会叠加在当前预设上并保持自动审批。",
           ...routes.map((route) => {
             const defaultPresetEntries = Object.entries(route.defaultPresets ?? {})
               .filter(([, key]) => Boolean(key))
@@ -144,6 +145,35 @@ export async function createImageGenerationTools({
               .describe(
                 "可选 PixAI 预设尺寸 key（当 list_image_presets 返回了该预设的 resolutionChoices 时，可按需求选择横图/方图/竖图/2K 等，如 landscape-xl、square-xl；省略使用预设默认推荐尺寸）。",
               ),
+            loras: z
+              .array(
+                z.object({
+                  modelId: z
+                    .string()
+                    .trim()
+                    .min(1)
+                    .max(512)
+                    .describe("PixAI LoRA 版本 ID 或 https://pixai.art/model/... 链接"),
+                  weight: z
+                    .number()
+                    .min(0)
+                    .max(1)
+                    .default(0.7)
+                    .describe("LoRA 权重（0~1，默认 0.7）"),
+                  triggerWords: z
+                    .string()
+                    .trim()
+                    .max(2_000)
+                    .optional()
+                    .describe("可选触发词（省略则自动使用该 LoRA 默认触发词）"),
+                  title: z.string().trim().max(200).optional().describe("可选 LoRA 显示名称"),
+                }),
+              )
+              .max(15)
+              .optional()
+              .describe(
+                "可选 PixAI 临时叠加的 LoRA 列表，会叠加在当前预设的 LoRA 之上并保持自动审批；支持直接传 PixAI LoRA 链接或版本 ID。",
+              ),
             negativePrompt: z
               .string()
               .max(4_000)
@@ -187,6 +217,7 @@ export async function createImageGenerationTools({
             prompt,
             presetKey,
             resolutionKey,
+            loras,
             parameters,
             negativePrompt,
             seed,
@@ -204,6 +235,7 @@ export async function createImageGenerationTools({
               ...(materials ? { materials: materials as GenerationMaterialSelection } : {}),
               ...(presetKey ? { presetKey } : {}),
               ...(resolutionKey ? { resolutionKey } : {}),
+              ...(loras?.length ? { loras } : {}),
               ...(parameters ? { parameters } : {}),
               ...(negativePrompt ? { negativePrompt } : {}),
               ...(seed !== undefined ? { seed } : {}),
@@ -256,6 +288,54 @@ export async function createImageGenerationTools({
         }),
       }),
     });
+
+    const pixaiAvailable = routes.some(
+      (route) =>
+        route.provider === "mcp_pixai" || (route.availableBackends ?? []).includes("mcp_pixai"),
+    );
+    if (pixaiAvailable && port.resolvePixaiModel) {
+      tools.resolve_pixai_model = tool({
+        description:
+          "解析 PixAI 模型/LoRA 链接（https://pixai.art/model/<id>[/<versionId>]）或版本 ID，返回准确的 versionId、名称、适配底模类型和默认触发词。用户在聊天里发来 LoRA 链接想挂载生图时优先调用，再把结果传给 create_image.loras。",
+        inputSchema: zodToAiSchema(
+          z.object({
+            input: z.string().trim().min(1).max(512).describe("PixAI 模型/LoRA 页面链接或版本 ID"),
+          }),
+        ),
+        execute: async ({ input }) => port.resolvePixaiModel!(getActor(), input),
+      });
+    }
+    if (pixaiAvailable && port.searchPixaiLoras) {
+      tools.search_pixai_loras = tool({
+        description:
+          "在 PixAI 模型市场检索 LoRA（支持按关键词和底层模型版本 ID 筛选），返回版本 ID、名称和默认触发词，可直接用于 create_image.loras 临时叠加挂载。",
+        inputSchema: zodToAiSchema(
+          z.object({
+            keyword: z.string().trim().min(1).max(120).optional().describe("搜索关键词"),
+            baseModelVersionId: z
+              .string()
+              .trim()
+              .min(1)
+              .max(128)
+              .optional()
+              .describe("可选底层模型版本 ID，用于筛选兼容该模型的 LoRA"),
+            size: z
+              .number()
+              .int()
+              .min(1)
+              .max(50)
+              .optional()
+              .describe("可选返回条数上限（最多 50）"),
+          }),
+        ),
+        execute: async ({ keyword, baseModelVersionId, size }) =>
+          port.searchPixaiLoras!(getActor(), {
+            ...(keyword ? { keyword } : {}),
+            ...(baseModelVersionId ? { baseModelVersionId } : {}),
+            ...(size !== undefined ? { size } : {}),
+          }),
+      });
+    }
   }
 
   if (replyMessageId !== undefined) {
@@ -372,10 +452,10 @@ export async function createImageGenerationTools({
       });
     }
 
-    if (port.searchPixaiLoras) {
+    if (port.searchPixaiLoras && !tools.search_pixai_loras) {
       tools.search_pixai_loras = tool({
         description:
-          "仅管理员可用。在 PixAI 检索 LoRA（支持按关键词和底层模型版本 ID 筛选），用于查找或确认风格/角色 LoRA。",
+          "在 PixAI 检索 LoRA（支持按关键词和底层模型版本 ID 筛选），用于查找或确认风格/角色 LoRA。",
         inputSchema: zodToAiSchema(
           z.object({
             keyword: z.string().trim().min(1).max(120).optional().describe("搜索关键词"),

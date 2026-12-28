@@ -70,6 +70,16 @@ export function imageConfirmationText(generation: ImageGenerationView, suffix?: 
           ]
             .filter(Boolean)
             .join(" · "),
+          ...(preview.extraLoras?.length
+            ? [
+                `LoRA：${preview.extraLoras
+                  .map(
+                    (lora) =>
+                      `${escapeHtml(lora.title ?? lora.modelId)}@${lora.weight ?? 0.7}${lora.triggerWords ? ` (${escapeHtml(lora.triggerWords)})` : ""}`,
+                  )
+                  .join("、")}`,
+              ]
+            : []),
         ]
       : []),
     ...(awaitsImageConfirmation(generation) ? ["确认后才会提交到图片供应商。"] : []),

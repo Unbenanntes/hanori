@@ -95,7 +95,7 @@ export function buildExtendedToolsPrompt(opts: ExtendedToolsPromptOptions): stri
       "- list_image_presets（可用时）: 创建前查看可用预设的默认标记（isDefault）、用途说明（summary/description）及可选尺寸（resolutionChoices）",
     );
     lines.push(
-      "- create_image（可用时）: 仅从工具参数枚举中的可用路由选择；anime_illustration 可用时为默认，且不得自动跨供应商降级。未明确要求其他预设或试画风（如 Flash）时优先用默认预设（省略 presetKey），不要沿用历史消息里的旧预设；支持按需传 resolutionKey 选择画幅",
+      "- create_image（可用时）: 仅从工具参数枚举中的可用路由选择；anime_illustration 可用时为默认，且不得自动跨供应商降级。未明确要求其他预设或试画风（如 Flash）时优先用默认预设（省略 presetKey），不要沿用历史消息里的旧预设；支持按需传 resolutionKey 选择画幅，也支持传 loras 在当前预设上临时叠加用户贴的 PixAI LoRA 链接或版本 ID（自动走预设自动审批）",
     );
     lines.push(
       "- get_image_generation / cancel_image_generation: 分开核对生成、投递和取消状态；取消被拒绝后原任务仍会继续，cancel_requested 不等于已取消。",
@@ -110,7 +110,10 @@ export function buildExtendedToolsPrompt(opts: ExtendedToolsPromptOptions): stri
       "- retry_image_delivery（可用时）: 仅重试确定未发送的原图片；unknown 禁止重发，不创建新生成。",
     );
     lines.push(
-      "- inspect_pixai_task / save_image_preset_from_task / search_pixai_loras（仅管理员可用时）: 管理员提供 PixAI Task ID 或回复已生成图片要求记住/保存其画风或 LoRA 为预设时，先用 inspect_pixai_task（或 inspect_replied_image_generation）查看底层模型、LoRA 权重与提示词，再用 save_image_preset_from_task 保存为可复用的 MCPDesk 预设（默认 autoApprove=true、maxUsesPer24Hours=50、expiresInDays=90）；若该画风还依赖画风提示词关键词，可同时保存到提示词资产库配合使用。",
+      "- resolve_pixai_model / search_pixai_loras（可用时）: 用户在聊天里发来 PixAI LoRA 链接、版本 ID 或想按画风搜 LoRA 挂在生图上时，可用 resolve_pixai_model 解析链接拿到 versionId/名称/默认触发词，或用 search_pixai_loras 搜索兼容当前底模的 LoRA，再传给 create_image.loras（也可直接把链接塞进 create_image.loras）。",
+    );
+    lines.push(
+      "- inspect_pixai_task / save_image_preset_from_task（仅管理员可用时）: 管理员提供 PixAI Task ID 或回复已生成图片要求记住/保存其画风或 LoRA 为预设时，先用 inspect_pixai_task（或 inspect_replied_image_generation）查看底层模型、LoRA 权重与提示词，再用 save_image_preset_from_task 保存为可复用的 MCPDesk 预设（默认 autoApprove=true、maxUsesPer24Hours=50、expiresInDays=90）；若该画风还依赖画风提示词关键词，可同时保存到提示词资产库配合使用。",
     );
     if (opts.capabilities.has("bot-memory")) {
       lines.push("- 画用户本人时，先检索相关长期记忆，再据此编写提示词");
