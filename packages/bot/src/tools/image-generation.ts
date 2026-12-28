@@ -90,6 +90,7 @@ export async function createImageGenerationTools({
           "服务端会重新校验 Bot 隔离、角色可见性、安全设置和 pinned 注入；明确选择的素材优先，冲突的 pinned 资产应通过 excludedAssetIds 排除。",
           "预设选择规则：若用户未明确要求切换模型、低成本试画风（如 Flash）或指定其他预设，必须优先使用管理员配置的默认预设（可直接省略 presetKey），不要沿用聊天历史里的旧预设。需要查看各预设能做什么、切换试画风或按场景选画幅（resolutionKey）时，先调用 list_image_presets。",
           "临时叠加 LoRA：用户发来 PixAI LoRA 链接（https://pixai.art/model/...）、版本 ID 或要求挂某个画风/角色 LoRA 时，直接通过 loras 参数传入（可先用 resolve_pixai_model / search_pixai_loras 查询名称与默认触发词，并把触发词写入 prompt 或 triggerWords）；会叠加在当前预设上并保持自动审批。",
+          'Prompt Helper（PH）控制：若用户表达了「关 ph / 关闭 prompt helper / 不要扩写 / 原样直出提示词 / 严格按我的 tag 画」等意图，必须传 promptHelper="disable"；若用户要求开启/轻度/中度扩写，可传 "enable" / "low" / "medium"；未提及则省略（沿用预设默认），均保持自动审批。',
           ...routes.map((route) => {
             const defaultPresetEntries = Object.entries(route.defaultPresets ?? {})
               .filter(([, key]) => Boolean(key))
@@ -174,6 +175,12 @@ export async function createImageGenerationTools({
               .describe(
                 "可选 PixAI 临时叠加的 LoRA 列表，会叠加在当前预设的 LoRA 之上并保持自动审批；支持直接传 PixAI LoRA 链接或版本 ID。",
               ),
+            promptHelper: z
+              .enum(["enable", "disable", "low", "medium"])
+              .optional()
+              .describe(
+                '可选 PixAI Prompt Helper（PH）开关：用户说“关 ph”“关闭 prompt helper”“不要扩写”“原样用我的词”“按我的 tag 直出”时传 "disable"；要求开启或轻度/中度扩写时传 "enable" / "low" / "medium"；未提及则省略以沿用预设默认。',
+              ),
             negativePrompt: z
               .string()
               .max(4_000)
@@ -218,6 +225,7 @@ export async function createImageGenerationTools({
             presetKey,
             resolutionKey,
             loras,
+            promptHelper,
             parameters,
             negativePrompt,
             seed,
@@ -236,6 +244,7 @@ export async function createImageGenerationTools({
               ...(presetKey ? { presetKey } : {}),
               ...(resolutionKey ? { resolutionKey } : {}),
               ...(loras?.length ? { loras } : {}),
+              ...(promptHelper ? { promptHelper } : {}),
               ...(parameters ? { parameters } : {}),
               ...(negativePrompt ? { negativePrompt } : {}),
               ...(seed !== undefined ? { seed } : {}),

@@ -168,6 +168,8 @@ export function parseImageDynamicParameters(value: unknown): ImageDynamicParamet
   return result as ImageDynamicParameters;
 }
 
+export type PixaiPromptHelperMode = "enable" | "disable" | "low" | "medium";
+
 export interface ImageLoraInput {
   /** PixAI LoRA version ID or pixai.art/model/<id>[/<versionId>] URL. */
   modelId: string;
@@ -189,6 +191,7 @@ export interface CreateImageRequest {
   presetKey?: string;
   resolutionKey?: string;
   loras?: ImageLoraInput[];
+  promptHelper?: PixaiPromptHelperMode;
   negativePrompt?: string;
   seed?: number;
 }
@@ -228,7 +231,7 @@ export interface ImageGenerationRequestSnapshot {
   samplingSteps?: number;
   cfgScale?: number;
   sampler?: string;
-  promptHelper?: boolean;
+  promptHelper?: boolean | PixaiPromptHelperMode;
 }
 
 export type ImageGenerationEventKind =
@@ -261,7 +264,7 @@ export interface ImageGenerationView {
   approval: ImageApprovalState;
   confirmationPreview?: Pick<
     ImageGenerationRequestSnapshot,
-    "size" | "aspectRatio" | "quality" | "modelId" | "resolutionKey" | "extraLoras"
+    "size" | "aspectRatio" | "quality" | "modelId" | "resolutionKey" | "extraLoras" | "promptHelper"
   > & { prompt: string; negativePrompt?: string };
   confirmationVersion?: number;
   confirmationSeed?: number;

@@ -28,6 +28,7 @@ import {
   type ImagePreset,
   type ImageProviderRoute,
   type ImagePurpose,
+  type PixaiPromptHelperMode,
   parseImageDynamicParameters,
   type ImageRouteCapabilities,
   type ImageRouteConfig,
@@ -685,6 +686,24 @@ export class ImageGenerationService implements ImageGenerationPort {
       resolvedExtraLoras = [...normalizedById.values()];
     }
 
+    const rawPromptHelper = request.promptHelper;
+    if (rawPromptHelper !== undefined) {
+      if (provider !== "mcp_pixai") {
+        return {
+          accepted: false,
+          reason: "invalid_request",
+          message: "promptHelper is only supported for PixAI generations",
+        };
+      }
+      if (!["enable", "disable", "low", "medium"].includes(rawPromptHelper)) {
+        return {
+          accepted: false,
+          reason: "invalid_request",
+          message: 'Invalid promptHelper value; use "enable", "disable", "low", or "medium"',
+        };
+      }
+    }
+
     const requiresConfirmation = actor.imageConfirmationPolicy !== "never";
 
     // A model may repeat create_image with a new tool call id or spell out a default.
@@ -710,6 +729,7 @@ export class ImageGenerationService implements ImageGenerationPort {
                 presetKey,
                 rawResolutionKey ?? null,
                 resolvedExtraLoras ?? null,
+                rawPromptHelper ?? null,
                 request.negativePrompt || null,
                 request.seed ?? null,
               ]),
@@ -768,6 +788,7 @@ export class ImageGenerationService implements ImageGenerationPort {
       ...(presetKey ? { presetKey } : {}),
       ...(rawResolutionKey ? { resolutionKey: rawResolutionKey } : {}),
       ...(resolvedExtraLoras?.length ? { extraLoras: resolvedExtraLoras } : {}),
+      ...(rawPromptHelper !== undefined ? { promptHelper: rawPromptHelper } : {}),
       ...(!nativeImages && selectedPreset?.model ? { modelId: selectedPreset.model } : {}),
       ...(!nativeImages && selectedPreset?.mode ? { quality: selectedPreset.mode } : {}),
       ...(!nativeImages && (selectedResolution?.width ?? selectedPreset?.width)
@@ -907,6 +928,7 @@ export class ImageGenerationService implements ImageGenerationPort {
               })),
             }
           : {}),
+        ...(rawPromptHelper !== undefined ? { promptHelper: rawPromptHelper } : {}),
         ...dynamic.data,
         prompt,
         ...(request.negativePrompt ? { negativePrompt: request.negativePrompt } : {}),
@@ -1051,6 +1073,9 @@ export class ImageGenerationService implements ImageGenerationPort {
           ...(row.presetKey ? { presetKey: row.presetKey } : {}),
           ...(snapshot.resolutionKey ? { resolutionKey: snapshot.resolutionKey } : {}),
           ...(snapshot.extraLoras?.length ? { loras: snapshot.extraLoras } : {}),
+          ...(typeof snapshot.promptHelper === "string"
+            ? { promptHelper: snapshot.promptHelper }
+            : {}),
           ...(row.negativePrompt ? { negativePrompt: row.negativePrompt } : {}),
           ...(draftSeed === null || draftSeed === undefined ? {} : { seed: draftSeed }),
           ...(Object.keys(parameters).length ? { parameters } : {}),
@@ -2866,8 +2891,18 @@ export function extractImageGenerationRequestSnapshot(
       firstNumber("steps", "samplingSteps", "sampling_steps") ?? fallback.samplingSteps,
     cfgScale: firstNumber("cfgScale", "cfg_scale") ?? fallback.cfgScale,
     sampler: firstString("sampler", "samplingMethod", "sampling_method") ?? fallback.sampler,
-    promptHelper: firstBoolean("promptHelper", "prompt_helper") ?? fallback.promptHelper,
+    promptHelper:
+      firstBoolean("promptHelper", "prompt_helper") ??
+      parsePromptHelperMode(firstString("promptHelper", "prompt_helper")) ??
+      fallback.promptHelper,
   });
+}
+
+function parsePromptHelperMode(value: string | undefined): PixaiPromptHelperMode | undefined {
+  if (value === "enable" || value === "disable" || value === "low" || value === "medium") {
+    return value;
+  }
+  return undefined;
 }
 
 function hasUsefulRequestSnapshot(
@@ -2982,6 +3017,9 @@ function toView(row: GenerationRow, preview = false): ImageGenerationView {
             resolutionKey: row.requestSnapshot?.resolutionKey,
             ...(row.requestSnapshot?.extraLoras?.length
               ? { extraLoras: row.requestSnapshot.extraLoras }
+              : {}),
+            ...(row.requestSnapshot?.promptHelper !== undefined
+              ? { promptHelper: row.requestSnapshot.promptHelper }
               : {}),
           },
         }

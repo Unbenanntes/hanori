@@ -95,7 +95,7 @@ export function buildExtendedToolsPrompt(opts: ExtendedToolsPromptOptions): stri
       "- list_image_presets（可用时）: 创建前查看可用预设的默认标记（isDefault）、用途说明（summary/description）及可选尺寸（resolutionChoices）",
     );
     lines.push(
-      "- create_image（可用时）: 仅从工具参数枚举中的可用路由选择；anime_illustration 可用时为默认，且不得自动跨供应商降级。未明确要求其他预设或试画风（如 Flash）时优先用默认预设（省略 presetKey），不要沿用历史消息里的旧预设；支持按需传 resolutionKey 选择画幅，也支持传 loras 在当前预设上临时叠加用户贴的 PixAI LoRA 链接或版本 ID（自动走预设自动审批）",
+      '- create_image（可用时）: 仅从工具参数枚举中的可用路由选择；anime_illustration 可用时为默认，且不得自动跨供应商降级。未明确要求其他预设或试画风（如 Flash）时优先用默认预设（省略 presetKey），不要沿用历史消息里的旧预设；支持按需传 resolutionKey 选择画幅、传 loras 临时叠加 LoRA 链接/ID、以及根据用户意图（如“关 ph / 不要扩写 / 原样直出”）传 promptHelper="disable"（或 enable/low/medium），均自动走预设自动审批',
     );
     lines.push(
       "- get_image_generation / cancel_image_generation: 分开核对生成、投递和取消状态；取消被拒绝后原任务仍会继续，cancel_requested 不等于已取消。",

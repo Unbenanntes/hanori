@@ -67,6 +67,14 @@ export function imageConfirmationText(generation: ImageGenerationView, suffix?: 
             )}`,
             `比例：${escapeHtml(preview.aspectRatio ?? "默认")}`,
             `质量：${escapeHtml(preview.quality ?? "默认")}`,
+            preview.promptHelper !== undefined &&
+              `PH：${
+                preview.promptHelper === "disable" || preview.promptHelper === false
+                  ? "关闭"
+                  : preview.promptHelper === "enable" || preview.promptHelper === true
+                    ? "开启"
+                    : escapeHtml(preview.promptHelper)
+              }`,
           ]
             .filter(Boolean)
             .join(" · "),
