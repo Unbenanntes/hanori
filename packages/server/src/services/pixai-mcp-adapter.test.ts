@@ -86,4 +86,29 @@ describe("PixaiMcpAdapter", () => {
       new PixaiMcpAdapter(client).prepareGeneration({ presetKey: "preset", prompt: "prompt" }),
     ).rejects.toEqual(new PixaiMcpContractError("planId"));
   });
+
+  it("forwards inspectPixaiTask, createPresetFromTask, and searchPixaiLoras", async () => {
+    const client = {
+      inspectPixaiTask: vi.fn().mockResolvedValue({ result: { task: { id: "2094" }, loras: [] } }),
+      createPresetFromTask: vi.fn().mockResolvedValue({
+        result: { preset: { key: "watercolor" }, extracted: { loras: [] } },
+      }),
+      searchPixaiLoras: vi.fn().mockResolvedValue({ result: { items: [{ id: "l1" }] } }),
+    } as unknown as PixaiMcpClient;
+    const adapter = new PixaiMcpAdapter(client);
+
+    await expect(adapter.inspectPixaiTask("2094")).resolves.toEqual({
+      task: { id: "2094" },
+      loras: [],
+    });
+    await expect(
+      adapter.createPresetFromTask({ taskId: "2094", key: "watercolor", name: "Watercolor" }),
+    ).resolves.toEqual({
+      preset: { key: "watercolor" },
+      extracted: { loras: [] },
+    });
+    await expect(adapter.searchPixaiLoras({ keyword: "watercolor", size: 3 })).resolves.toEqual({
+      items: [{ id: "l1" }],
+    });
+  });
 });

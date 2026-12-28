@@ -279,4 +279,78 @@ describe("available image routes", () => {
       resolutionKey: "landscape-xl",
     });
   });
+
+  it("exposes PixAI task inspection, preset saving, and LoRA search tools only to bot admins", async () => {
+    const inspectPixaiTask = vi.fn().mockResolvedValue({ ok: true, task: { id: "2094" } });
+    const savePresetFromTask = vi.fn().mockResolvedValue({ ok: true, preset: { key: "soft-ink" } });
+    const searchPixaiLoras = vi.fn().mockResolvedValue({ ok: true, items: [] });
+    const port = {
+      listRoutes: vi.fn().mockResolvedValue([route("anime_illustration", true)]),
+      inspectPixaiTask,
+      savePresetFromTask,
+      searchPixaiLoras,
+    } as unknown as ImageGenerationPort;
+
+    const memberTools = await createImageGenerationTools({ port, getActor: () => routingActor });
+    expect(memberTools.inspect_pixai_task).toBeUndefined();
+    expect(memberTools.save_image_preset_from_task).toBeUndefined();
+    expect(memberTools.search_pixai_loras).toBeUndefined();
+
+    const adminActor: ImageGenerationActor = { ...routingActor, isBotAdmin: true };
+    const adminTools = await createImageGenerationTools({ port, getActor: () => adminActor });
+    expect(adminTools.inspect_pixai_task).toBeDefined();
+    expect(adminTools.save_image_preset_from_task).toBeDefined();
+    expect(adminTools.search_pixai_loras).toBeDefined();
+
+    await expect(
+      (adminTools.inspect_pixai_task as unknown as ExecutableTool).execute(
+        { taskId: "2094287541476171700" },
+        { abortSignal: new AbortController().signal },
+      ),
+    ).resolves.toEqual({ ok: true, task: { id: "2094" } });
+    expect(inspectPixaiTask).toHaveBeenCalledWith(adminActor, "2094287541476171700");
+
+    const saveSchema = adminTools.save_image_preset_from_task!.inputSchema as unknown as {
+      validate: (value: unknown) => Promise<{ success: boolean; value?: Record<string, unknown> }>;
+    };
+    const invalid = await saveSchema.validate({ key: "soft-ink", name: "Soft Ink" });
+    expect(invalid.success).toBe(false);
+    const parsed = await saveSchema.validate({
+      taskId: "2094287541476171700",
+      key: "soft-ink",
+      name: "Soft Ink",
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.value).toMatchObject({
+      taskId: "2094287541476171700",
+      key: "soft-ink",
+      name: "Soft Ink",
+      autoApprove: true,
+      maxUsesPer24Hours: 50,
+      expiresInDays: 90,
+    });
+
+    await (adminTools.save_image_preset_from_task as unknown as ExecutableTool).execute(
+      parsed.value,
+      { abortSignal: new AbortController().signal },
+    );
+    expect(savePresetFromTask).toHaveBeenCalledWith(adminActor, {
+      taskId: "2094287541476171700",
+      key: "soft-ink",
+      name: "Soft Ink",
+      autoApprove: true,
+      maxUsesPer24Hours: 50,
+      expiresInDays: 90,
+    });
+
+    await (adminTools.search_pixai_loras as unknown as ExecutableTool).execute(
+      { keyword: "watercolor", baseModelVersionId: "2084181602237314823", size: 5 },
+      { abortSignal: new AbortController().signal },
+    );
+    expect(searchPixaiLoras).toHaveBeenCalledWith(adminActor, {
+      keyword: "watercolor",
+      baseModelVersionId: "2084181602237314823",
+      size: 5,
+    });
+  });
 });

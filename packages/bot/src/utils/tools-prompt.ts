@@ -109,6 +109,9 @@ export function buildExtendedToolsPrompt(opts: ExtendedToolsPromptOptions): stri
     lines.push(
       "- retry_image_delivery（可用时）: 仅重试确定未发送的原图片；unknown 禁止重发，不创建新生成。",
     );
+    lines.push(
+      "- inspect_pixai_task / save_image_preset_from_task / search_pixai_loras（仅管理员可用时）: 管理员提供 PixAI Task ID 或回复已生成图片要求记住/保存其画风或 LoRA 为预设时，先用 inspect_pixai_task（或 inspect_replied_image_generation）查看底层模型、LoRA 权重与提示词，再用 save_image_preset_from_task 保存为可复用的 MCPDesk 预设（默认 autoApprove=true、maxUsesPer24Hours=50、expiresInDays=90）；若该画风还依赖画风提示词关键词，可同时保存到提示词资产库配合使用。",
+    );
     if (opts.capabilities.has("bot-memory")) {
       lines.push("- 画用户本人时，先检索相关长期记忆，再据此编写提示词");
     }

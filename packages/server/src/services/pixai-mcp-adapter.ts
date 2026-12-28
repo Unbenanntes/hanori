@@ -40,6 +40,23 @@ export interface PixaiCreateGenerationResult {
   operation: PixaiGenerationOperation;
 }
 
+export interface PixaiCreatePresetFromTaskInput {
+  taskId?: string;
+  operationId?: string;
+  key: string;
+  name: string;
+  description?: string | null;
+  autoApprove?: boolean;
+  maxUsesPer24Hours?: number;
+  expiresInDays?: number;
+}
+
+export interface PixaiSearchLorasInput {
+  keyword?: string;
+  baseModelVersionId?: string;
+  size?: number;
+}
+
 export class PixaiMcpContractError extends Error {
   constructor(readonly field: "planId" | "operationId" | "result") {
     super("PixAI MCP response did not match the generation contract");
@@ -154,6 +171,27 @@ export class PixaiMcpAdapter {
   ): Promise<PixaiGenerationOperation> {
     const response = await this.client.cancelTask(operationId, signal);
     return toOperation(response.result, operationId);
+  }
+
+  async inspectPixaiTask(taskId: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    const response = await this.client.inspectPixaiTask(taskId, signal);
+    return expectRecord(response.result, "result");
+  }
+
+  async createPresetFromTask(
+    input: PixaiCreatePresetFromTaskInput,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.client.createPresetFromTask(input, signal);
+    return expectRecord(response.result, "result");
+  }
+
+  async searchPixaiLoras(
+    input: PixaiSearchLorasInput,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.client.searchPixaiLoras(input, signal);
+    return expectRecord(response.result, "result");
   }
 }
 

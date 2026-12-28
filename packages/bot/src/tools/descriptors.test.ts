@@ -60,6 +60,8 @@ const EXPECTED_READ_ONLY_TOOL_NAMES = new Set([
   "view_artwork_images",
   "list_image_presets",
   "get_image_generation",
+  "inspect_pixai_task",
+  "search_pixai_loras",
   "github_repository",
   "github_list_repositories",
   "github_read_file",
@@ -118,6 +120,9 @@ describe("tool descriptors", () => {
 
   it("keeps the status labels", () => {
     expect(getToolStatusLabel("web_search")).toBe("🌐 搜索中...");
+    expect(getToolStatusLabel("inspect_pixai_task")).toBe("🔍 查看 PixAI 任务...");
+    expect(getToolStatusLabel("save_image_preset_from_task")).toBe("💾 保存画风预设...");
+    expect(getToolStatusLabel("search_pixai_loras")).toBe("🔎 搜索 PixAI LoRA...");
     expect(getToolStatusLabel("react_to_message")).toBeUndefined();
   });
 });

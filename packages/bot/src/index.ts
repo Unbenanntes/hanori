@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { createQuoteCommands } from "./commands/quote.js";
 import { QuoteService, type QuoteDependencies } from "./services/quote-service.js";
 export { QuoteService, type QuoteDependencies } from "./services/quote-service.js";
@@ -25,7 +26,7 @@ import { autoRetry } from "@grammyjs/auto-retry";
 import { sequentialize } from "@grammyjs/runner";
 import { stream } from "@grammyjs/stream";
 import { Bot, GrammyError, HttpError, InlineKeyboard, InputFile, Api } from "grammy";
-import type { InputMediaPhoto } from "grammy/types";
+import type { InputMediaDocument, InputMediaPhoto } from "grammy/types";
 import type { Logger } from "pino";
 import { type BackupResult, createBackupCommand } from "./commands/backup.js";
 import { createApiKeyCommand } from "./commands/api-key.js";
@@ -155,6 +156,78 @@ export interface BotConfig {
   harness?: HarnessBotPort;
 }
 
+const MAX_ORIGINAL_DOCUMENT_BYTES = 45 * 1024 * 1024;
+const ORIGINAL_IMAGE_DOCUMENT_CAPTION = "📎 原图文件（未压缩）";
+
+async function sendOriginalImageDocuments(
+  deliveryApi: Api,
+  chatId: number,
+  files: string[],
+  topic: { message_thread_id?: number },
+  anchorMessageId: number | undefined,
+): Promise<void> {
+  const existingFiles: string[] = [];
+  for (const file of files) {
+    try {
+      const info = await stat(file);
+      if (info.isFile() && info.size > 0 && info.size <= MAX_ORIGINAL_DOCUMENT_BYTES) {
+        existingFiles.push(file);
+      }
+    } catch {
+      // Skip nonexistent or unreadable files.
+    }
+  }
+  if (existingFiles.length === 0) return;
+
+  const replyOptions = anchorMessageId
+    ? {
+        reply_parameters: {
+          message_id: anchorMessageId,
+          allow_sending_without_reply: true,
+        },
+      }
+    : {};
+
+  if (existingFiles.length === 1) {
+    await deliveryApi
+      .sendDocument(chatId, new InputFile(existingFiles[0]!), {
+        ...topic,
+        disable_notification: true,
+        caption: ORIGINAL_IMAGE_DOCUMENT_CAPTION,
+        ...replyOptions,
+      })
+      .catch(() => {});
+    return;
+  }
+
+  for (let offset = 0; offset < existingFiles.length; offset += 10) {
+    const batch = existingFiles.slice(offset, offset + 10);
+    if (batch.length === 1) {
+      await deliveryApi
+        .sendDocument(chatId, new InputFile(batch[0]!), {
+          ...topic,
+          disable_notification: true,
+          caption: ORIGINAL_IMAGE_DOCUMENT_CAPTION,
+          ...replyOptions,
+        })
+        .catch(() => {});
+      continue;
+    }
+    const documents: InputMediaDocument[] = batch.map((file, index) => ({
+      type: "document",
+      media: new InputFile(file),
+      ...(index === 0 ? { caption: ORIGINAL_IMAGE_DOCUMENT_CAPTION } : {}),
+    }));
+    await deliveryApi
+      .sendMediaGroup(chatId, documents, {
+        ...topic,
+        disable_notification: true,
+        ...replyOptions,
+      })
+      .catch(() => {});
+  }
+}
+
 export async function sendLocalImageFiles(
   api: Api,
   chatId: number,
@@ -233,6 +306,7 @@ export async function sendLocalImageFiles(
         reply_markup: detailButton,
       }),
     );
+    await sendOriginalImageDocuments(deliveryApi, chatId, [files[0]!], topic, message.message_id);
     return [message.message_id];
   }
   const media: InputMediaPhoto[] = files.map((file, index) => ({
@@ -257,6 +331,7 @@ export async function sendLocalImageFiles(
       })
       .catch(() => {});
   }
+  await sendOriginalImageDocuments(deliveryApi, chatId, files, topic, messages[0]?.message_id);
   return messages.map((message) => message.message_id);
 }
 

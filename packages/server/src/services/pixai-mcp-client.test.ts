@@ -147,6 +147,76 @@ describe("PixaiMcpClient", () => {
     );
   });
 
+  it("calls inspect_pixai_task, create_preset_from_task, and search_pixai_loras", async () => {
+    const callTool = vi
+      .fn()
+      .mockResolvedValueOnce({ structuredContent: { result: { task: { id: "2094" } } } })
+      .mockResolvedValueOnce({ structuredContent: { result: { preset: { key: "ink" } } } })
+      .mockResolvedValueOnce({ structuredContent: { result: { items: [{ id: "lora-1" }] } } });
+    const sdkClient = {
+      connect: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      callTool,
+    };
+    const client = new PixaiMcpClient({
+      endpointOverride: "https://mcp.example.com/mcp/pixai",
+      createAuthSession: () => ({ provider: authProvider, revokeAndDrain: async () => {} }),
+      connectionFactory: (endpoint, provider) => ({
+        client: sdkClient,
+        transport: new StreamableHTTPClientTransport(endpoint, { authProvider: provider }),
+      }),
+    });
+    await client.connect();
+
+    await expect(client.inspectPixaiTask("2094")).resolves.toMatchObject({
+      result: { task: { id: "2094" } },
+    });
+    await expect(
+      client.createPresetFromTask({
+        taskId: "2094",
+        key: "ink",
+        name: "Ink Style",
+        autoApprove: true,
+        maxUsesPer24Hours: 50,
+        expiresInDays: 90,
+      }),
+    ).resolves.toMatchObject({
+      result: { preset: { key: "ink" } },
+    });
+    await expect(client.searchPixaiLoras({ keyword: "ink", size: 5 })).resolves.toMatchObject({
+      result: { items: [{ id: "lora-1" }] },
+    });
+
+    expect(callTool).toHaveBeenNthCalledWith(
+      1,
+      { name: "inspect_pixai_task", arguments: { taskId: "2094" } },
+      undefined,
+      expect.any(Object),
+    );
+    expect(callTool).toHaveBeenNthCalledWith(
+      2,
+      {
+        name: "create_preset_from_task",
+        arguments: {
+          taskId: "2094",
+          key: "ink",
+          name: "Ink Style",
+          autoApprove: true,
+          maxUsesPer24Hours: 50,
+          expiresInDays: 90,
+        },
+      },
+      undefined,
+      expect.any(Object),
+    );
+    expect(callTool).toHaveBeenNthCalledWith(
+      3,
+      { name: "search_pixai_loras", arguments: { keyword: "ink", size: 5 } },
+      undefined,
+      expect.any(Object),
+    );
+  });
+
   it("creates a fresh SDK session before reconnecting after close", async () => {
     const first = {
       connect: vi.fn().mockResolvedValue(undefined),

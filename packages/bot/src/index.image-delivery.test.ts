@@ -4,6 +4,7 @@ import { autoRetry } from "@grammyjs/auto-retry";
 import { realpath, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
 import { NsfwChecker } from "./services/nsfw-checker.js";
 import { sendLocalImageFiles } from "./index.js";
 
@@ -152,6 +153,107 @@ describe("sendLocalImageFiles", () => {
       expect.anything(),
       expect.objectContaining({ message_thread_id: 73 }),
     );
+  });
+
+  it("sends the uncompressed original file silently as a reply when the local image exists", async () => {
+    const directory = await mkdtemp(join(await realpath(tmpdir()), "image-delivery-doc-"));
+    const file = join(directory, "crisp.png");
+    const pngBytes = await sharp({
+      create: { width: 2, height: 2, channels: 4, background: { r: 10, g: 20, b: 30, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+    await writeFile(file, pngBytes);
+    const api = mockApi({
+      sendPhoto: vi.fn().mockResolvedValue({ message_id: 17 }),
+      sendDocument: vi.fn().mockResolvedValue({ message_id: 18 }),
+    });
+
+    try {
+      await expect(
+        sendLocalImageFiles(api, 42, [file], {
+          prompt: "crisp anime art",
+          detailUrl: "https://bot.example/generation/one",
+          threadId: 9,
+        }),
+      ).resolves.toEqual([17]);
+
+      expect(api.sendDocument).toHaveBeenCalledWith(
+        42,
+        expect.anything(),
+        expect.objectContaining({
+          message_thread_id: 9,
+          disable_notification: true,
+          caption: "📎 原图文件（未压缩）",
+          reply_parameters: { message_id: 17, allow_sending_without_reply: true },
+        }),
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps primary photo delivery successful even if the original document upload fails", async () => {
+    const directory = await mkdtemp(join(await realpath(tmpdir()), "image-delivery-doc-fail-"));
+    const file = join(directory, "crisp.png");
+    await writeFile(file, Buffer.from([1, 2, 3, 4]));
+    const api = mockApi({
+      sendPhoto: vi.fn().mockResolvedValue({ message_id: 17 }),
+      sendDocument: vi.fn().mockRejectedValue(new Error("document upload timeout")),
+    });
+
+    try {
+      await expect(
+        sendLocalImageFiles(api, 42, [file], {
+          prompt: "crisp anime art",
+          detailUrl: "https://bot.example/generation/one",
+        }),
+      ).resolves.toEqual([17]);
+      expect(api.sendDocument).toHaveBeenCalledOnce();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("sends original album documents silently replying to the first album photo", async () => {
+    const directory = await mkdtemp(join(await realpath(tmpdir()), "image-delivery-doc-album-"));
+    const files = [join(directory, "a.png"), join(directory, "b.png")];
+    for (const file of files) await writeFile(file, Buffer.from([1, 2, 3, 4]));
+    const sendMediaGroup = vi
+      .fn()
+      .mockResolvedValueOnce([{ message_id: 20 }, { message_id: 21 }])
+      .mockResolvedValueOnce([{ message_id: 23 }, { message_id: 24 }]);
+    const api = mockApi({
+      sendMediaGroup,
+      sendMessage: vi.fn().mockResolvedValue({ message_id: 22 }),
+    });
+
+    try {
+      await expect(
+        sendLocalImageFiles(api, -100, files, {
+          prompt: "album",
+          detailUrl: "https://bot.example/generation/album",
+          threadId: 73,
+        }),
+      ).resolves.toEqual([20, 21]);
+
+      expect(sendMediaGroup).toHaveBeenCalledTimes(2);
+      expect(sendMediaGroup).toHaveBeenNthCalledWith(
+        2,
+        -100,
+        [
+          expect.objectContaining({ type: "document", caption: "📎 原图文件（未压缩）" }),
+          expect.objectContaining({ type: "document" }),
+        ],
+        {
+          message_thread_id: 73,
+          disable_notification: true,
+          reply_parameters: { message_id: 20, allow_sending_without_reply: true },
+        },
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 
@@ -310,6 +412,83 @@ it("checks every album image and masks the whole batch at the configured NSFW th
       [4, 5, 6],
     ]);
     expect(fetch).toHaveBeenCalledOnce();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("sends original PNG document through safety middleware when safe, and blocks it when NSFW", async () => {
+  const directory = await mkdtemp(join(await realpath(tmpdir()), "image-delivery-safe-doc-"));
+  const file = join(directory, "real.png");
+  const pngBytes = await sharp({
+    create: { width: 4, height: 4, channels: 4, background: { r: 255, g: 128, b: 64, alpha: 1 } },
+  })
+    .png()
+    .toBuffer();
+  await writeFile(file, pngBytes);
+  try {
+    const safeChecker = new NsfwChecker({ apiUrl: "" });
+    vi.spyOn(safeChecker, "checkImageBytes").mockResolvedValue({
+      status: "checked",
+      isNsfw: false,
+      scores: { porn: 0, sexy: 0, hentai: 0, neutral: 1, drawing: 0 },
+    });
+    const urls: string[] = [];
+    type Fetch = NonNullable<ApiClientOptions["fetch"]>;
+    const safeFetch = vi.fn<Fetch>(
+      async (url: Parameters<Fetch>[0], init: Parameters<Fetch>[1]) => {
+        urls.push(String(url));
+        for await (const _chunk of init!.body as AsyncIterable<Uint8Array>) {
+          /* drain upload */
+        }
+        return {
+          json: async () => ({ ok: true, result: { message_id: urls.length === 1 ? 30 : 31 } }),
+        } as Awaited<ReturnType<Fetch>>;
+      },
+    );
+    const safeApi = new Api("synthetic:token", {
+      apiRoot: "http://unused.invalid",
+      fetch: safeFetch,
+    });
+    await expect(
+      sendLocalImageFiles(safeApi, 42, [file], {
+        prompt: "safe art",
+        detailUrl: "https://example.com/task",
+        nsfwChecker: safeChecker,
+      }),
+    ).resolves.toEqual([30]);
+    expect(urls.map((u) => u.split("/").at(-1))).toEqual(["sendPhoto", "sendDocument"]);
+
+    const nsfwChecker = new NsfwChecker({ apiUrl: "" });
+    vi.spyOn(nsfwChecker, "checkImageBytes").mockResolvedValue({
+      status: "checked",
+      isNsfw: true,
+      scores: { porn: 0.9, sexy: 0, hentai: 0, neutral: 0.1, drawing: 0 },
+    });
+    const nsfwUrls: string[] = [];
+    const nsfwFetch = vi.fn<Fetch>(
+      async (url: Parameters<Fetch>[0], init: Parameters<Fetch>[1]) => {
+        nsfwUrls.push(String(url));
+        for await (const _chunk of init!.body as AsyncIterable<Uint8Array>) {
+          /* drain upload */
+        }
+        return {
+          json: async () => ({ ok: true, result: { message_id: 40 } }),
+        } as Awaited<ReturnType<Fetch>>;
+      },
+    );
+    const nsfwApi = new Api("synthetic:token", {
+      apiRoot: "http://unused.invalid",
+      fetch: nsfwFetch,
+    });
+    await expect(
+      sendLocalImageFiles(nsfwApi, 42, [file], {
+        prompt: "nsfw art",
+        detailUrl: "https://example.com/task",
+        nsfwChecker,
+      }),
+    ).resolves.toEqual([40]);
+    expect(nsfwUrls.map((u) => u.split("/").at(-1))).toEqual(["sendPhoto"]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

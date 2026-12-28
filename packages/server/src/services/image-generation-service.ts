@@ -1505,6 +1505,227 @@ export class ImageGenerationService implements ImageGenerationPort {
       });
   }
 
+  inspectPixaiTask(actor: ImageGenerationActor, taskId: string): Promise<Record<string, unknown>> {
+    return this.execute(() => this.inspectPixaiTaskImpl(actor, taskId));
+  }
+
+  private async inspectPixaiTaskImpl(
+    actor: ImageGenerationActor,
+    taskId: string,
+  ): Promise<Record<string, unknown>> {
+    if (!actor.isBotAdmin) {
+      return { ok: false, error: "Only bot admins can inspect PixAI tasks or save presets" };
+    }
+    const trimmedTaskId = taskId.trim();
+    if (!trimmedTaskId) {
+      return { ok: false, error: "taskId is required" };
+    }
+    try {
+      const result = await this.backend("mcp_pixai").adapter.inspectPixaiTask(trimmedTaskId);
+      return {
+        ok: true,
+        ...(redactDiagnostic(result) as Record<string, unknown>),
+      };
+    } catch (error) {
+      const code = sanitizedProviderErrorCode(error);
+      this.logger.warn({ code, botId: actor.botId }, "PixAI task inspection failed");
+      return { ok: false, error: code };
+    }
+  }
+
+  savePresetFromTask(
+    actor: ImageGenerationActor,
+    input: {
+      taskId?: string;
+      generationId?: string;
+      key: string;
+      name: string;
+      description?: string;
+      autoApprove?: boolean;
+      maxUsesPer24Hours?: number;
+      expiresInDays?: number;
+    },
+  ): Promise<Record<string, unknown>> {
+    return this.execute(() => this.savePresetFromTaskImpl(actor, input));
+  }
+
+  private async savePresetFromTaskImpl(
+    actor: ImageGenerationActor,
+    input: {
+      taskId?: string;
+      generationId?: string;
+      key: string;
+      name: string;
+      description?: string;
+      autoApprove?: boolean;
+      maxUsesPer24Hours?: number;
+      expiresInDays?: number;
+    },
+  ): Promise<Record<string, unknown>> {
+    if (!actor.isBotAdmin) {
+      return { ok: false, error: "Only bot admins can inspect PixAI tasks or save presets" };
+    }
+    const key = input.key.trim();
+    const name = input.name.trim();
+    if (!key || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(key)) {
+      return {
+        ok: false,
+        error: "Invalid preset key; use lowercase letters, digits, hyphens, or underscores",
+      };
+    }
+    if (!name) {
+      return { ok: false, error: "Preset name is required" };
+    }
+    const trimmedTaskId = input.taskId?.trim() || undefined;
+    const trimmedGenerationId = input.generationId?.trim() || undefined;
+    if (!trimmedTaskId && !trimmedGenerationId) {
+      return { ok: false, error: "Either taskId or generationId is required" };
+    }
+
+    let operationId: string | undefined;
+    let adapter: PixaiMcpAdapter;
+    if (trimmedGenerationId) {
+      const row = await this.getRow(trimmedGenerationId);
+      if (!row || !canAccess(actor, row)) {
+        return { ok: false, error: "Generation task not found" };
+      }
+      if (row.provider !== "mcp_pixai" || !row.providerOperationId) {
+        return { ok: false, error: "Generation task is not a PixAI MCP operation" };
+      }
+      operationId = row.providerOperationId;
+      try {
+        adapter = this.backend("mcp_pixai", row.providerMetadata).adapter;
+      } catch {
+        return { ok: false, error: "Original PixAI MCP connection is unavailable" };
+      }
+    } else {
+      try {
+        adapter = this.backend("mcp_pixai").adapter;
+      } catch {
+        return { ok: false, error: "PixAI MCP connection is unavailable" };
+      }
+    }
+
+    let result: Record<string, unknown>;
+    try {
+      result = await adapter.createPresetFromTask({
+        ...(trimmedTaskId ? { taskId: trimmedTaskId } : {}),
+        ...(operationId ? { operationId } : {}),
+        key,
+        name,
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.autoApprove !== undefined ? { autoApprove: input.autoApprove } : {}),
+        ...(input.maxUsesPer24Hours !== undefined
+          ? { maxUsesPer24Hours: input.maxUsesPer24Hours }
+          : {}),
+        ...(input.expiresInDays !== undefined ? { expiresInDays: input.expiresInDays } : {}),
+      });
+    } catch (error) {
+      const code = sanitizedProviderErrorCode(error);
+      this.logger.warn(
+        { code, botId: actor.botId, presetKey: key },
+        "PixAI preset creation failed",
+      );
+      return { ok: false, error: code };
+    }
+
+    const createdKey =
+      isPlainRecord(result["preset"]) && typeof result["preset"]["key"] === "string"
+        ? result["preset"]["key"]
+        : key;
+
+    let governanceUpdated = false;
+    let governanceWarning: string | undefined;
+    try {
+      const config = await this.getConfig(actor.botId);
+      const animeRoute = config.routes.find((route) => route.purpose === "anime_illustration");
+      if (animeRoute) {
+        let mutated = false;
+        if (animeRoute.backends) {
+          const pixaiBinding = animeRoute.backends.find(
+            (binding) => binding.backendId === "mcp_pixai",
+          );
+          if (
+            pixaiBinding &&
+            pixaiBinding.allowedPresetKeys.length > 0 &&
+            !pixaiBinding.allowedPresetKeys.includes(createdKey)
+          ) {
+            pixaiBinding.allowedPresetKeys = [...pixaiBinding.allowedPresetKeys, createdKey];
+            mutated = true;
+          }
+        }
+        if (
+          (animeRoute.defaultBackendId ?? "mcp_pixai") === "mcp_pixai" &&
+          animeRoute.allowedPresetKeys.length > 0 &&
+          !animeRoute.allowedPresetKeys.includes(createdKey)
+        ) {
+          animeRoute.allowedPresetKeys = [...animeRoute.allowedPresetKeys, createdKey];
+          mutated = true;
+        }
+        if (mutated) {
+          await this.setConfig(actor.botId, config);
+          governanceUpdated = true;
+        }
+      }
+    } catch (error) {
+      this.logger.warn(
+        { botId: actor.botId, presetKey: createdKey, code: sanitizedProviderErrorCode(error) },
+        "Failed to auto-append created preset to bot allowedPresetKeys",
+      );
+      governanceWarning =
+        "Preset was saved in MCPDesk, but updating this bot's allowedPresetKeys failed; add it manually in governance settings.";
+    }
+
+    return {
+      ok: true,
+      ...(redactDiagnostic(result) as Record<string, unknown>),
+      governanceUpdated,
+      ...(governanceUpdated ? { addedToAllowedPresetKeys: createdKey } : {}),
+      ...(governanceWarning ? { governanceWarning } : {}),
+    };
+  }
+
+  searchPixaiLoras(
+    actor: ImageGenerationActor,
+    input: {
+      keyword?: string;
+      baseModelVersionId?: string;
+      size?: number;
+    },
+  ): Promise<Record<string, unknown>> {
+    return this.execute(() => this.searchPixaiLorasImpl(actor, input));
+  }
+
+  private async searchPixaiLorasImpl(
+    actor: ImageGenerationActor,
+    input: {
+      keyword?: string;
+      baseModelVersionId?: string;
+      size?: number;
+    },
+  ): Promise<Record<string, unknown>> {
+    if (!actor.isBotAdmin) {
+      return { ok: false, error: "Only bot admins can inspect PixAI tasks or save presets" };
+    }
+    try {
+      const result = await this.backend("mcp_pixai").adapter.searchPixaiLoras({
+        ...(input.keyword?.trim() ? { keyword: input.keyword.trim() } : {}),
+        ...(input.baseModelVersionId?.trim()
+          ? { baseModelVersionId: input.baseModelVersionId.trim() }
+          : {}),
+        ...(input.size !== undefined ? { size: input.size } : {}),
+      });
+      return {
+        ok: true,
+        ...(redactDiagnostic(result) as Record<string, unknown>),
+      };
+    } catch (error) {
+      const code = sanitizedProviderErrorCode(error);
+      this.logger.warn({ code, botId: actor.botId }, "PixAI LoRA search failed");
+      return { ok: false, error: code };
+    }
+  }
+
   /**
    * Renders a single internal image (e.g., Affinity commemorative CG) using the first
    * connected MCP image backend (preferring PixAI MCP for anime illustrations).

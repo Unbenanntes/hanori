@@ -371,6 +371,28 @@ export interface ImageGenerationPort {
     backendId?: ImageProviderRoute,
   ): Promise<ImagePreset[]>;
   cancel(actor: ImageGenerationActor, generationId: string): Promise<ImageCancellationResult>;
+  inspectPixaiTask?(actor: ImageGenerationActor, taskId: string): Promise<Record<string, unknown>>;
+  savePresetFromTask?(
+    actor: ImageGenerationActor,
+    input: {
+      taskId?: string;
+      generationId?: string;
+      key: string;
+      name: string;
+      description?: string;
+      autoApprove?: boolean;
+      maxUsesPer24Hours?: number;
+      expiresInDays?: number;
+    },
+  ): Promise<Record<string, unknown>>;
+  searchPixaiLoras?(
+    actor: ImageGenerationActor,
+    input: {
+      keyword?: string;
+      baseModelVersionId?: string;
+      size?: number;
+    },
+  ): Promise<Record<string, unknown>>;
 }
 
 export const DEFAULT_IMAGE_ROUTE_COPY: Readonly<

@@ -270,5 +270,140 @@ export async function createImageGenerationTools({
     });
   }
 
+  if (getActor().isBotAdmin) {
+    if (port.inspectPixaiTask) {
+      tools.inspect_pixai_task = tool({
+        description:
+          "仅管理员可用。按 PixAI Task ID（例如 2094287541476171700）查看任务的底层模型、LoRA 列表及权重、正负面提示词、采样参数与警告信息。当管理员发来 PixAI Task ID 或想基于某次生图记住/保存画风与 LoRA 预设时，先调用本工具检查参数。",
+        inputSchema: zodToAiSchema(
+          z.object({
+            taskId: z
+              .string()
+              .trim()
+              .min(1)
+              .max(128)
+              .describe("PixAI 任务 ID（如 2094287541476171700）"),
+          }),
+        ),
+        execute: async ({ taskId }) => port.inspectPixaiTask!(getActor(), taskId),
+      });
+    }
+
+    if (port.savePresetFromTask) {
+      tools.save_image_preset_from_task = tool({
+        description:
+          "仅管理员可用。从指定 PixAI Task ID 或本 Bot 生图记录的 generationId 提取模型、LoRA 及权重与采样参数，保存为可复用的 MCPDesk 图片预设（若当前 Bot 配置了预设白名单会自动加入）。当管理员发来 PixAI Task ID 或回复某张已生成图片要求记住/保存其画风或 LoRA 为预设时，先用 inspect_pixai_task 或 inspect_replied_image_generation 核对参数，再调用本工具保存；除非管理员另有说明，默认使用 autoApprove=true、maxUsesPer24Hours=50、expiresInDays=90。如果该画风还依赖特定画风提示词关键词，若提示词资产库可用（如 save_prompt_asset），建议一并将画风提示词关键词保存以便配合预设复用。",
+        inputSchema: zodToAiSchema(
+          z
+            .object({
+              taskId: z
+                .string()
+                .trim()
+                .min(1)
+                .max(128)
+                .optional()
+                .describe("PixAI 原始 Task ID（如 2094287541476171700；与 generationId 二选一）"),
+              generationId: z
+                .string()
+                .trim()
+                .min(1)
+                .max(128)
+                .optional()
+                .describe(
+                  "本 Bot 生图任务 ID（例如回复图片后由 inspect_replied_image_generation 返回的 id；与 taskId 二选一）",
+                ),
+              key: z
+                .string()
+                .trim()
+                .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)
+                .describe(
+                  "预设唯一 key（仅小写字母、数字、连字符和下划线，如 anime-watercolor-style）",
+                ),
+              name: z.string().trim().min(1).max(120).describe("预设显示名称"),
+              description: z
+                .string()
+                .trim()
+                .max(1_000)
+                .optional()
+                .describe("可选预设说明，概述适用画风、模型和 LoRA 特点"),
+              autoApprove: z
+                .boolean()
+                .default(true)
+                .describe("是否自动审批，除非管理员另有要求否则默认 true"),
+              maxUsesPer24Hours: z
+                .number()
+                .int()
+                .min(1)
+                .max(10_000)
+                .default(50)
+                .describe("24 小时内自动审批上限，除非管理员指定否则默认 50"),
+              expiresInDays: z
+                .number()
+                .int()
+                .min(1)
+                .max(3650)
+                .default(90)
+                .describe("自动审批有效天数，除非管理员指定否则默认 90"),
+            })
+            .refine((value) => Boolean(value.taskId || value.generationId), {
+              message: "必须提供 taskId 或 generationId 之一",
+            }),
+        ),
+        execute: async ({
+          taskId,
+          generationId,
+          key,
+          name,
+          description,
+          autoApprove,
+          maxUsesPer24Hours,
+          expiresInDays,
+        }) =>
+          port.savePresetFromTask!(getActor(), {
+            ...(taskId ? { taskId } : {}),
+            ...(generationId ? { generationId } : {}),
+            key,
+            name,
+            ...(description !== undefined ? { description } : {}),
+            autoApprove,
+            maxUsesPer24Hours,
+            expiresInDays,
+          }),
+      });
+    }
+
+    if (port.searchPixaiLoras) {
+      tools.search_pixai_loras = tool({
+        description:
+          "仅管理员可用。在 PixAI 检索 LoRA（支持按关键词和底层模型版本 ID 筛选），用于查找或确认风格/角色 LoRA。",
+        inputSchema: zodToAiSchema(
+          z.object({
+            keyword: z.string().trim().min(1).max(120).optional().describe("搜索关键词"),
+            baseModelVersionId: z
+              .string()
+              .trim()
+              .min(1)
+              .max(128)
+              .optional()
+              .describe("可选底层模型版本 ID，用于筛选兼容该模型的 LoRA"),
+            size: z
+              .number()
+              .int()
+              .min(1)
+              .max(50)
+              .optional()
+              .describe("可选返回条数上限（最多 50）"),
+          }),
+        ),
+        execute: async ({ keyword, baseModelVersionId, size }) =>
+          port.searchPixaiLoras!(getActor(), {
+            ...(keyword ? { keyword } : {}),
+            ...(baseModelVersionId ? { baseModelVersionId } : {}),
+            ...(size !== undefined ? { size } : {}),
+          }),
+      });
+    }
+  }
+
   return tools;
 }
