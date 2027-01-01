@@ -1,5 +1,5 @@
 import { isAndroidReleaseTag, parseAndroidReleaseVersion } from "@cos-tool-bot/shared";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createGitHubAndroidReleaseFeed,
   mobilePublicRoutes,
@@ -182,46 +182,54 @@ describe("mobilePublicRoutes", () => {
     expect(res.headers.get("set-cookie")).toContain("Secure");
   });
 
-  it("rate-limits repeated pairing code exchange attempts from the same IP", async () => {
-    const fakeAuth = {
-      $context: Promise.resolve({
-        secret: "test-secret",
-        baseURL: "https://hanori.example.com",
-        authCookies: { sessionToken: { name: "better-auth.session_token" } },
-        internalAdapter: {
-          consumeVerificationValue: vi.fn().mockResolvedValue(null),
-          createSession: vi.fn(),
-        },
-      }),
-    };
-    const app = mobilePublicRoutes({
-      runtimeHealth: {
-        snapshot: () => ({ status: "ready", version: "08f8c71", startedAt: "" }),
-      } as never,
-      auth: fakeAuth as never,
-      releaseFeed: { getLatestRelease: async () => null },
-    });
+  describe("pairing code exchange rate limit", () => {
+    afterEach(() => vi.useRealTimers());
 
-    for (let i = 0; i < 10; i++) {
-      const res = await app.request("/pairing-codes/exchange", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Forwarded-For": "203.0.113.42",
-        },
-        body: JSON.stringify({ code: "000000" }),
+    function createExchange() {
+      const app = mobilePublicRoutes({
+        runtimeHealth: {
+          snapshot: () => ({ status: "ready", version: "08f8c71", startedAt: "" }),
+        } as never,
+        auth: {
+          $context: Promise.resolve({
+            internalAdapter: { consumeVerificationValue: vi.fn().mockResolvedValue(null) },
+          }),
+        } as never,
+        releaseFeed: { getLatestRelease: async () => null },
       });
-      expect(res.status).toBe(401);
+      return async (forwardedFor: string) => {
+        const res = await app.request("/pairing-codes/exchange", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Forwarded-For": forwardedFor },
+          body: JSON.stringify({ code: "000000" }),
+        });
+        return res.status;
+      };
     }
 
-    const blocked = await app.request("/pairing-codes/exchange", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Forwarded-For": "203.0.113.42",
-      },
-      body: JSON.stringify({ code: "000000" }),
+    it("limits repeated attempts from one address", async () => {
+      const exchange = createExchange();
+      for (let i = 0; i < 10; i++) expect(await exchange("203.0.113.42")).toBe(401);
+      expect(await exchange("203.0.113.42")).toBe(429);
+      expect(await exchange("203.0.113.43")).toBe(401);
     });
-    expect(blocked.status).toBe(429);
+
+    it("identifies the client by the address the proxy appended", async () => {
+      const exchange = createExchange();
+      for (let i = 0; i < 10; i++) {
+        expect(await exchange(`198.51.100.${i}, 203.0.113.42`)).toBe(401);
+      }
+      expect(await exchange("198.51.100.99, 203.0.113.42")).toBe(429);
+    });
+
+    it("limits attempts across all addresses until the window passes", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const exchange = createExchange();
+      for (let i = 0; i < 100; i++) expect(await exchange(`203.0.113.${i}`)).toBe(401);
+      expect(await exchange("192.0.2.1")).toBe(429);
+
+      vi.advanceTimersByTime(10 * 60 * 1000);
+      expect(await exchange("192.0.2.1")).toBe(401);
+    });
   });
 });
