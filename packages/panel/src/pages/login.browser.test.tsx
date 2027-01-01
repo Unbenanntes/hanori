@@ -9,6 +9,8 @@ const authMocks = vi.hoisted(() => ({
   signInEmail: vi.fn(),
   signInSocial: vi.fn(),
   signOut: vi.fn(),
+  verifyTotp: vi.fn(),
+  verifyBackupCode: vi.fn(),
   authFetch: vi.fn(),
 }));
 
@@ -16,6 +18,10 @@ vi.mock("@/lib/auth-client", () => ({
   authClient: {
     signIn: { email: authMocks.signInEmail, social: authMocks.signInSocial },
     signOut: authMocks.signOut,
+    twoFactor: {
+      verifyTotp: authMocks.verifyTotp,
+      verifyBackupCode: authMocks.verifyBackupCode,
+    },
   },
 }));
 
@@ -105,4 +111,55 @@ test("switches the companion copy without losing credentials on a narrow screen"
   } finally {
     await page.viewport(1024, 768);
   }
+});
+
+async function signInWithTwoFactor() {
+  authMocks.signInEmail.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
+  authMocks.authFetch.mockReset().mockResolvedValue({ ok: true });
+  render(
+    <MemoryRouter initialEntries={["/login?returnTo=%2Fsettings"]}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/settings" element={<div>Settings restored</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await page.getByLabelText("Email").fill("owner@example.com");
+  await page.getByLabelText("Password").fill("correct-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect.element(page.getByLabelText("6-digit code")).toHaveFocus();
+}
+
+test("asks for the second factor before it enters the workspace", async () => {
+  await signInWithTwoFactor();
+  expect(authMocks.authFetch).not.toHaveBeenCalled();
+
+  authMocks.verifyTotp.mockResolvedValueOnce({ data: null, error: { code: "INVALID_CODE" } });
+  await page.getByLabelText("6-digit code").fill("000000");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("That code isn't right");
+  await expect.element(page.getByLabelText("6-digit code")).toHaveValue("");
+  expect(authMocks.authFetch).not.toHaveBeenCalled();
+
+  authMocks.verifyTotp.mockResolvedValueOnce({ data: {}, error: null });
+  await page.getByLabelText("6-digit code").fill("123 456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect.element(page.getByText("Settings restored")).toBeVisible();
+  expect(authMocks.verifyTotp).toHaveBeenLastCalledWith({ code: "123456" });
+});
+
+test("accepts a backup code and can return to the password step", async () => {
+  await signInWithTwoFactor();
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect.element(page.getByLabelText("Email")).toHaveValue("owner@example.com");
+  await expect.element(page.getByLabelText("Password")).toHaveValue("");
+
+  await page.getByLabelText("Password").fill("correct-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Use a backup code" }).click();
+  authMocks.verifyBackupCode.mockResolvedValueOnce({ data: {}, error: null });
+  await page.getByLabelText("Backup code").fill("aB3dE-fG7hI");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect.element(page.getByText("Settings restored")).toBeVisible();
+  expect(authMocks.verifyBackupCode).toHaveBeenCalledWith({ code: "aB3dE-fG7hI" });
 });

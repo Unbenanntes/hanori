@@ -157,6 +157,17 @@ describe("production HTTP policy", () => {
     },
   );
 
+  it.each(["viewer", "editor", "admin"])(
+    "keeps %s from resetting the second factor of a member",
+    async (role) => {
+      const result = await createRoleApp(role).request(
+        "/api/authz/members/member-2/reset-two-factor",
+        { method: "POST" },
+      );
+      expect(result.status).toBe(403);
+    },
+  );
+
   it.each(["viewer", "editor"])("rejects %s prompt version reads and mutations", async (role) => {
     for (const [path, method] of [
       ["", "GET"],

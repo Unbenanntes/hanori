@@ -1,11 +1,13 @@
 import { Button } from "@/components/ui/button";
 import { HanoriMark } from "@/components/hanori-mark";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { TwoFactorChallenge } from "@/components/two-factor-challenge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import sakura from "../../../docs/public/docs/brand/hanori-sakura-v1.webp";
 import { authClient } from "@/lib/auth-client";
 import { authFetch } from "@/lib/client";
+import { isTwoFactorRedirect } from "@/lib/two-factor";
 import { LockKeyhole, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +22,18 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
+
+  const enterWorkspace = async () => {
+    const membership = await authFetch("/api/authz/me");
+    if (!membership.ok) {
+      await authClient.signOut().catch(() => undefined);
+      setNeedsTwoFactor(false);
+      setError(t("errors.membershipRequired"));
+      return;
+    }
+    navigate(returnTo, { replace: true });
+  };
 
   // Sign in directly instead of via refine's useLogin: a failed attempt triggers an
   // auth-check refetch that remounts this page, which would discard the error state.
@@ -33,13 +47,12 @@ export function LoginPage() {
         setError(result.error.message || t("errors.loginFailed"));
         return;
       }
-      const membership = await authFetch("/api/authz/me");
-      if (!membership.ok) {
-        await authClient.signOut().catch(() => undefined);
-        setError(t("errors.membershipRequired"));
+      if (isTwoFactorRedirect(result.data)) {
+        setPassword("");
+        setNeedsTwoFactor(true);
         return;
       }
-      navigate(returnTo, { replace: true });
+      await enterWorkspace();
     } catch {
       setError(t("errors.loginFailed"));
     } finally {
@@ -67,69 +80,80 @@ export function LoginPage() {
         </section>
         <Card className="login-card">
           <CardHeader className="px-7 pt-8">
-            <CardTitle className="text-xl">{t("login.title")}</CardTitle>
-            <CardDescription>{t("login.description")}</CardDescription>
+            <CardTitle className="text-xl">
+              {needsTwoFactor ? t("twoFactor.title") : t("login.title")}
+            </CardTitle>
+            <CardDescription>
+              {needsTwoFactor ? t("twoFactor.challengeDescription") : t("login.description")}
+            </CardDescription>
           </CardHeader>
           <CardContent className="px-7 pb-8">
-            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-              {error && (
-                <div
-                  role="alert"
-                  className="border-danger-border bg-danger-soft text-destructive rounded-lg border px-3 py-2 text-sm"
+            {needsTwoFactor ? (
+              <TwoFactorChallenge
+                onVerified={enterWorkspace}
+                onCancel={() => setNeedsTwoFactor(false)}
+              />
+            ) : (
+              <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                {error && (
+                  <div
+                    role="alert"
+                    className="border-danger-border bg-danger-soft text-destructive rounded-lg border px-3 py-2 text-sm"
+                  >
+                    {error}
+                  </div>
+                )}
+                <label className="space-y-2">
+                  <span className="text-sm font-medium">{t("login.emailLabel")}</span>
+                  <div className="relative">
+                    <Mail className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" />
+                    <Input
+                      className="pl-10"
+                      type="email"
+                      placeholder={t("login.emailPlaceholder")}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      autoComplete="email"
+                      autoFocus
+                    />
+                  </div>
+                </label>
+                <label className="space-y-2">
+                  <span className="text-sm font-medium">{t("login.passwordLabel")}</span>
+                  <div className="relative">
+                    <LockKeyhole className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" />
+                    <Input
+                      className="pl-10"
+                      type="password"
+                      placeholder={t("login.passwordPlaceholder")}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete="current-password"
+                    />
+                  </div>
+                </label>
+                <Button type="submit" disabled={loading || !email || !password}>
+                  {loading ? t("login.submitting") : t("login.submit")}
+                </Button>
+                <div className="text-muted-foreground flex items-center gap-3 text-xs">
+                  <div className="bg-border h-px flex-1" />
+                  <span>{t("login.separator")}</span>
+                  <div className="bg-border h-px flex-1" />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    authClient.signIn.social({
+                      provider: "google",
+                      callbackURL: `${window.location.origin}${returnTo}`,
+                    })
+                  }
                 >
-                  {error}
-                </div>
-              )}
-              <label className="space-y-2">
-                <span className="text-sm font-medium">{t("login.emailLabel")}</span>
-                <div className="relative">
-                  <Mail className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" />
-                  <Input
-                    className="pl-10"
-                    type="email"
-                    placeholder={t("login.emailPlaceholder")}
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    autoComplete="email"
-                    autoFocus
-                  />
-                </div>
-              </label>
-              <label className="space-y-2">
-                <span className="text-sm font-medium">{t("login.passwordLabel")}</span>
-                <div className="relative">
-                  <LockKeyhole className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" />
-                  <Input
-                    className="pl-10"
-                    type="password"
-                    placeholder={t("login.passwordPlaceholder")}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="current-password"
-                  />
-                </div>
-              </label>
-              <Button type="submit" disabled={loading || !email || !password}>
-                {loading ? t("login.submitting") : t("login.submit")}
-              </Button>
-              <div className="text-muted-foreground flex items-center gap-3 text-xs">
-                <div className="bg-border h-px flex-1" />
-                <span>{t("login.separator")}</span>
-                <div className="bg-border h-px flex-1" />
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  authClient.signIn.social({
-                    provider: "google",
-                    callbackURL: `${window.location.origin}${returnTo}`,
-                  })
-                }
-              >
-                {t("login.google")}
-              </Button>
-            </form>
+                  {t("login.google")}
+                </Button>
+              </form>
+            )}
           </CardContent>
         </Card>
       </main>

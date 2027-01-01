@@ -6,22 +6,43 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SettingsPage } from "./settings";
 import { defaultAsrAccounts } from "@cos-tool-bot/shared";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  listAccounts: vi.fn(),
+  enable: vi.fn(),
+  verifyTotp: vi.fn(),
+}));
 vi.mock("@/lib/client", () => ({ authFetch: mocks.fetch }));
+vi.mock("@/lib/auth-client", () => ({
+  authClient: {
+    listAccounts: mocks.listAccounts,
+    twoFactor: { enable: mocks.enable, verifyTotp: mocks.verifyTotp },
+  },
+}));
 
 let role: string;
+let twoFactorEnabled: boolean;
 const me = {
   user: { id: "owner-user", name: "Test Owner", email: "owner@example.test" },
   member: { id: "owner-member", role: "owner" },
   organization: { id: "workspace", name: "Hanori workspace" },
 };
-let members: { id: string; userId: string; name: string; email: string; role: string }[];
+let members: {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  twoFactorEnabled?: boolean;
+}[];
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   await page.viewport(1440, 900);
   role = "owner";
+  twoFactorEnabled = false;
+  mocks.listAccounts.mockResolvedValue({ data: [{ providerId: "credential" }], error: null });
   members = [
     {
       id: "owner-member",
@@ -41,7 +62,13 @@ beforeEach(async () => {
   mocks.fetch.mockReset();
   mocks.fetch.mockImplementation(async (path: string) => {
     if (path === "/api/authz/me")
-      return response({ data: { ...me, member: { ...me.member, role } } });
+      return response({
+        data: {
+          ...me,
+          user: { ...me.user, twoFactorEnabled },
+          member: { ...me.member, role },
+        },
+      });
     if (path === "/api/authz/members") return response({ data: members });
     if (path === "/api/authz/invitations") return response({ data: [] });
     if (path === "/api/asr/settings")
@@ -236,4 +263,67 @@ test("generates a one-time 6-digit Android pairing code for admins", async () =>
   await page.getByRole("button", { name: "Generate 6-digit code", exact: true }).click();
   await expect.element(page.getByText("482 917", { exact: true })).toBeVisible();
   await expect.element(page.getByRole("status")).toHaveTextContent("Pairing code copied");
+});
+
+test("turns on two-factor authentication after a confirmed code and shows the backup codes", async () => {
+  await page.viewport(320, 844);
+  mocks.enable
+    .mockResolvedValueOnce({ data: null, error: { code: "INVALID_PASSWORD" } })
+    .mockResolvedValueOnce({
+      data: {
+        totpURI: "otpauth://totp/Hanori:owner%40example.test?secret=JBSWY3DPEHPK3PXP&issuer=Hanori",
+        backupCodes: ["aaaaa-11111", "bbbbb-22222"],
+      },
+      error: null,
+    });
+  mocks.verifyTotp.mockImplementation(async () => {
+    twoFactorEnabled = true;
+    return { data: {}, error: null };
+  });
+  await render(<SettingsPage />);
+  await page.getByRole("button", { name: "Turn on", exact: true }).click();
+  const password = page.getByLabelText("Enter your password to turn on two-factor authentication");
+  await password.fill("wrong-password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("That password isn't right");
+
+  await password.fill("correct-password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect.element(page.getByAltText("QR code for your authenticator app")).toBeVisible();
+  await expect.element(page.getByText("JBSWY3DPEHPK3PXP", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("aaaaa-11111")).not.toBeInTheDocument();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+
+  await page.getByLabelText("6-digit code").fill("123456");
+  await page.getByRole("button", { name: "Verify and turn on", exact: true }).click();
+  await expect.element(page.getByText("aaaaa-11111")).toBeVisible();
+  await expect.element(page.getByText("On", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "I've saved them", exact: true }).click();
+  await expect.element(page.getByText("aaaaa-11111")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Turn off", exact: true })).toBeVisible();
+});
+
+test("sends accounts without a password to Google for two-factor authentication", async () => {
+  mocks.listAccounts.mockResolvedValue({ data: [{ providerId: "google" }], error: null });
+  await render(<SettingsPage />);
+  await expect.element(page.getByText("managed in your Google account")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Turn on", exact: true }))
+    .not.toBeInTheDocument();
+});
+
+test("lets the owner reset the second factor of a member after a confirmation", async () => {
+  members[1]!.twoFactorEnabled = true;
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const path = "/api/authz/members/editor-member/reset-two-factor";
+  await render(<SettingsPage />);
+  const reset = page.getByRole("button", { name: "Reset 2FA", exact: true });
+  await reset.click();
+  expect(mocks.fetch.mock.calls.some(([called]) => called === path)).toBe(false);
+
+  confirm.mockReturnValue(true);
+  await reset.click();
+  await expect.element(page.getByRole("status")).toHaveTextContent("off for Test Editor");
+  expect(mocks.fetch).toHaveBeenCalledWith(path, { method: "POST" });
 });

@@ -1,5 +1,5 @@
 import type { Database } from "@cos-tool-bot/database";
-import { authInvitations, authMembers, authUsers } from "@cos-tool-bot/database";
+import { authInvitations, authMembers, authTwoFactors, authUsers } from "@cos-tool-bot/database";
 import { zValidator } from "@hono/zod-validator";
 import { getOrgAdapter } from "better-auth/plugins";
 import { and, eq } from "drizzle-orm";
@@ -92,6 +92,7 @@ export function authzRoutes(auth: Auth, db: Database, baseURL: string) {
             name: authUsers.name,
             email: authUsers.email,
             image: authUsers.image,
+            twoFactorEnabled: authUsers.twoFactorEnabled,
           })
           .from(authMembers)
           .innerJoin(authUsers, eq(authMembers.userId, authUsers.id))
@@ -277,6 +278,35 @@ export function authzRoutes(auth: Auth, db: Database, baseURL: string) {
           ok: true as const,
           data: { link: new URL(`/reset-password?token=${token}`, baseURL).toString(), expiresAt },
         });
+      })
+      // Recovery for a member who lost both the authenticator and the backup codes.
+      .post("/members/:id/reset-two-factor", requireRoles(ownerOnly), async (c) => {
+        const current = c.get("authMember");
+        const [target] = await db
+          .select({ userId: authMembers.userId })
+          .from(authMembers)
+          .where(
+            and(
+              eq(authMembers.id, c.req.param("id")),
+              eq(authMembers.organizationId, current.organizationId),
+            ),
+          )
+          .limit(1);
+        if (!target) authzError("成员不存在", 404);
+        // Turning off one's own second factor requires the password.
+        if (target.userId === current.userId) authzError("请在账户设置中关闭两步验证", 400);
+
+        await db.transaction(async (tx) => {
+          await tx.delete(authTwoFactors).where(eq(authTwoFactors.userId, target.userId));
+          await tx
+            .update(authUsers)
+            .set({ twoFactorEnabled: false, updatedAt: new Date() })
+            .where(eq(authUsers.id, target.userId));
+        });
+        // The lost device may still be signed in.
+        const context = await auth.$context;
+        await context.internalAdapter.deleteUserSessions(target.userId);
+        return c.json({ ok: true as const });
       })
   );
 }

@@ -1,5 +1,7 @@
 import "./settings.css";
 import { AsrSettingsPanel } from "./asr-settings-panel";
+import { TwoFactorSettings } from "./two-factor-settings";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,12 +27,19 @@ import { useTranslation } from "react-i18next";
 import sakura from "../../../docs/public/docs/brand/hanori-sakura-v1.webp";
 
 type Me = {
-  user: { id: string; name: string; email: string };
+  user: { id: string; name: string; email: string; twoFactorEnabled?: boolean };
   member: { id: string; role: string };
   organization: { id: string; name: string };
 };
 
-type Member = { id: string; userId: string; name: string; email: string; role: string };
+type Member = {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  twoFactorEnabled?: boolean;
+};
 type Invitation = { id: string; email: string; role: string; status: string; expiresAt: string };
 
 async function readError(response: Response, fallbackMessage: string): Promise<string> {
@@ -212,6 +221,22 @@ export function SettingsPage() {
     setGeneratedLink(body.data.link);
     const copied = await tryCopy(body.data.link);
     setNotice(copied ? t("settings.resetLinkCopied") : t("settings.resetLinkGenerated"));
+  };
+
+  const resetTwoFactor = async (member: Member) => {
+    if (!window.confirm(t("settings.resetTwoFactorConfirm", { name: member.name }))) return;
+    setError("");
+    setNotice("");
+    setGeneratedLink("");
+    const response = await authFetch(`/api/authz/members/${member.id}/reset-two-factor`, {
+      method: "POST",
+    });
+    if (!response.ok) {
+      setError(await readError(response, t("errors.operationFailed")));
+      return;
+    }
+    setNotice(t("settings.twoFactorReset", { name: member.name }));
+    await load();
   };
 
   const changeRole = async (memberId: string, role: string) => {
@@ -443,6 +468,7 @@ export function SettingsPage() {
                 </Button>
               </div>
             </form>
+            <TwoFactorSettings enabled={Boolean(me.user.twoFactorEnabled)} onChanged={load} />
           </SettingsSection>
 
           {canManageMembers && (
@@ -530,6 +556,9 @@ export function SettingsPage() {
                       <span>{member.email}</span>
                     </div>
                     <div className="settings-member-actions">
+                      {member.twoFactorEnabled && (
+                        <Badge variant="success">{t("settings.memberTwoFactor")}</Badge>
+                      )}
                       {member.role === "owner" ? (
                         <span className="settings-role">{t("roles.owner")}</span>
                       ) : (
@@ -554,6 +583,18 @@ export function SettingsPage() {
                         >
                           <KeyRound size={14} aria-hidden="true" />
                           {t("settings.resetPassword")}
+                        </Button>
+                      )}
+                      {isOwner && member.userId !== me.user.id && member.twoFactorEnabled && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="settings-reset-button"
+                          onClick={() => void resetTwoFactor(member)}
+                        >
+                          <ShieldCheck size={14} aria-hidden="true" />
+                          {t("settings.resetTwoFactor")}
                         </Button>
                       )}
                     </div>

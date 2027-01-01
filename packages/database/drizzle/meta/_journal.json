@@ -568,6 +568,13 @@
       "when": 1797043842295,
       "tag": "0080_last_saracen",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1798803067766,
+      "tag": "0081_smart_lady_deathstrike",
+      "breakpoints": true
     }
   ]
 }

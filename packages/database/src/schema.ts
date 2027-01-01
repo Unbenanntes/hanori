@@ -1469,6 +1469,7 @@ export const authUsers = pgTable(
     image: text("image"),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
+    twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
   },
   (t) => [uniqueIndex("user_email_unique").on(t.email)],
 );
@@ -1530,6 +1531,23 @@ export const authVerifications = pgTable(
     updatedAt: timestamp("updated_at").notNull(),
   },
   (t) => [index("verification_identifier_idx").on(t.identifier)],
+);
+
+// The TOTP secret and the backup codes are encrypted with BETTER_AUTH_SECRET.
+export const authTwoFactors = pgTable(
+  "two_factor",
+  {
+    id: text("id").primaryKey(),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUsers.id, { onDelete: "cascade" }),
+    verified: boolean("verified").notNull().default(true),
+    failedVerificationCount: integer("failed_verification_count").notNull().default(0),
+    lockedUntil: timestamp("locked_until"),
+  },
+  (t) => [uniqueIndex("two_factor_user_id_unique").on(t.userId)],
 );
 
 export const authOrganizations = pgTable(
