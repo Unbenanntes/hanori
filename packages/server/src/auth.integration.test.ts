@@ -42,7 +42,7 @@ describe.skipIf(!url)("two-factor authentication with PostgreSQL", () => {
     connection = createDb(url!);
     auth = createAuth(connection.db, {
       baseURL: BASE_URL,
-      secret: "synthetic-secret-with-at-least-32-characters",
+      secret: "test-secret".repeat(3),
       ownerEmail,
     });
     await ensureAuthBootstrap(auth, ownerEmail, PASSWORD);
