@@ -1,5 +1,6 @@
 import "./settings.css";
 import { AsrSettingsPanel } from "./asr-settings-panel";
+import { GoogleSignInSettings } from "./google-sign-in-settings";
 import { TwoFactorSettings } from "./two-factor-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -419,10 +420,26 @@ export function SettingsPage() {
             title={t("settings.securityTitle")}
             description={t("settings.securityDescription")}
           >
-            <form onSubmit={changePassword} className="settings-password-form">
+            <form
+              id="change-password-form"
+              method="post"
+              onSubmit={changePassword}
+              className="settings-password-form"
+            >
+              {/* Tells password managers which saved login to update. */}
+              <input
+                type="text"
+                name="username"
+                value={me.user.email}
+                autoComplete="username"
+                readOnly
+                hidden
+              />
               <label className="settings-field settings-field-full">
                 <span>{t("settings.currentPassword")}</span>
                 <Input
+                  id="current-password"
+                  name="current-password"
                   type="password"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
@@ -433,6 +450,8 @@ export function SettingsPage() {
               <label className="settings-field">
                 <span>{t("settings.newPassword")}</span>
                 <Input
+                  id="new-password"
+                  name="new-password"
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
@@ -445,6 +464,8 @@ export function SettingsPage() {
                 <span>{t("settings.confirmNewPassword")}</span>
                 <Input
                   ref={confirmPasswordRef}
+                  id="confirm-password"
+                  name="confirm-password"
                   type="password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -690,6 +711,7 @@ export function SettingsPage() {
                 </div>
                 <span className="settings-role">{t("roles.owner")}</span>
               </div>
+              <GoogleSignInSettings />
             </SettingsSection>
           )}
         </div>

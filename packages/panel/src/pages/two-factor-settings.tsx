@@ -161,12 +161,16 @@ export function TwoFactorSettings({
 
       {step.name === "password" && (
         <form
+          id="two-factor-password-form"
+          method="post"
           onSubmit={(event) => void run(event, () => confirmPassword(step.action))}
           className="settings-two-factor-form"
         >
           <label className="settings-field">
             <span>{t(`twoFactor.passwordFor.${step.action}`)}</span>
             <Input
+              id="two-factor-password"
+              name="password"
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -187,6 +191,8 @@ export function TwoFactorSettings({
 
       {step.name === "setup" && (
         <form
+          id="two-factor-setup-form"
+          method="post"
           onSubmit={(event) => void run(event, () => confirmSetup(step.backupCodes))}
           className="settings-two-factor-form"
         >
@@ -201,6 +207,8 @@ export function TwoFactorSettings({
           <label className="settings-field">
             <span>{t("twoFactor.codeLabel")}</span>
             <Input
+              id="one-time-code"
+              name="one-time-code"
               value={code}
               onChange={(event) => setCode(event.target.value)}
               inputMode="numeric"

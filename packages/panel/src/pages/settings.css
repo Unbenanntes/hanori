@@ -545,6 +545,20 @@
   line-height: 1.7;
 }
 
+.settings-google-sign-in {
+  padding-top: 1.25rem;
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.settings-google-sign-in > div {
+  max-width: 64ch;
+}
+
+.settings-organization .settings-google-sign-in-error {
+  color: var(--color-destructive);
+}
+
 .settings-pairing {
   display: grid;
   gap: 1rem;

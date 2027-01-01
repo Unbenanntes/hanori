@@ -36,6 +36,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -162,4 +163,45 @@ test("accepts a backup code and can return to the password step", async () => {
   await page.getByRole("button", { name: "Verify" }).click();
   await expect.element(page.getByText("Settings restored")).toBeVisible();
   expect(authMocks.verifyBackupCode).toHaveBeenCalledWith({ code: "aB3dE-fG7hI" });
+});
+
+test("gives password managers stable fields in both steps", async () => {
+  await signInWithTwoFactor();
+  const code = page.getByLabelText("6-digit code");
+  await expect.element(code).toHaveAttribute("id", "one-time-code");
+  await expect.element(code).toHaveAttribute("name", "one-time-code");
+  await expect.element(code).toHaveAttribute("autocomplete", "one-time-code");
+  await expect.element(page.getByRole("button", { name: "Verify" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect.element(page.getByLabelText("Email")).toHaveAttribute("name", "email");
+  await expect.element(page.getByLabelText("Email")).toHaveAttribute("autocomplete", "username");
+  await expect.element(page.getByLabelText("Password")).toHaveAttribute("name", "password");
+});
+
+test("offers Google sign-in only when the server has it turned on", async () => {
+  const methods = vi.spyOn(window, "fetch");
+  methods.mockResolvedValueOnce(Response.json({ ok: true, data: { google: false } }));
+  const view = await render(
+    <MemoryRouter>
+      <LoginPage />
+    </MemoryRouter>,
+  );
+  await vi.waitFor(() => expect(methods).toHaveBeenCalledWith("/api/authz/sign-in-methods"));
+  await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Google" })).not.toBeInTheDocument();
+  await view.unmount();
+
+  methods.mockResolvedValueOnce(Response.json({ ok: true, data: { google: true } }));
+  authMocks.signInSocial.mockResolvedValueOnce({
+    data: null,
+    error: { code: "GOOGLE_SIGN_IN_DISABLED", status: 403 },
+  });
+  await render(
+    <MemoryRouter>
+      <LoginPage />
+    </MemoryRouter>,
+  );
+  await page.getByRole("button", { name: "Google" }).click();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("isn't available on this server");
 });

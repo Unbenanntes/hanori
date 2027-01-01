@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import sakura from "../../../docs/public/docs/brand/hanori-sakura-v1.webp";
 import { authClient } from "@/lib/auth-client";
 import { authFetch } from "@/lib/client";
+import { startGoogleSignIn, useGoogleSignIn } from "@/lib/google-sign-in";
 import { isTwoFactorRedirect } from "@/lib/two-factor";
 import { LockKeyhole, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -23,6 +24,7 @@ export function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
+  const googleSignIn = useGoogleSignIn();
 
   const enterWorkspace = async () => {
     const membership = await authFetch("/api/authz/me");
@@ -94,7 +96,12 @@ export function LoginPage() {
                 onCancel={() => setNeedsTwoFactor(false)}
               />
             ) : (
-              <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+              <form
+                id="login-form"
+                method="post"
+                onSubmit={handleSubmit}
+                className="flex flex-col gap-4"
+              >
                 {error && (
                   <div
                     role="alert"
@@ -108,13 +115,16 @@ export function LoginPage() {
                   <div className="relative">
                     <Mail className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" />
                     <Input
+                      id="email"
+                      name="email"
                       className="pl-10"
                       type="email"
                       placeholder={t("login.emailPlaceholder")}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      autoComplete="email"
+                      autoComplete="username"
                       autoFocus
+                      required
                     />
                   </div>
                 </label>
@@ -123,35 +133,44 @@ export function LoginPage() {
                   <div className="relative">
                     <LockKeyhole className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" />
                     <Input
+                      id="password"
+                      name="password"
                       className="pl-10"
                       type="password"
                       placeholder={t("login.passwordPlaceholder")}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       autoComplete="current-password"
+                      required
                     />
                   </div>
                 </label>
-                <Button type="submit" disabled={loading || !email || !password}>
+                <Button type="submit" disabled={loading}>
                   {loading ? t("login.submitting") : t("login.submit")}
                 </Button>
-                <div className="text-muted-foreground flex items-center gap-3 text-xs">
-                  <div className="bg-border h-px flex-1" />
-                  <span>{t("login.separator")}</span>
-                  <div className="bg-border h-px flex-1" />
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    authClient.signIn.social({
-                      provider: "google",
-                      callbackURL: `${window.location.origin}${returnTo}`,
-                    })
-                  }
-                >
-                  {t("login.google")}
-                </Button>
+                {googleSignIn && (
+                  <>
+                    <div className="text-muted-foreground flex items-center gap-3 text-xs">
+                      <div className="bg-border h-px flex-1" />
+                      <span>{t("login.separator")}</span>
+                      <div className="bg-border h-px flex-1" />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={async () => {
+                        setError("");
+                        const message = await startGoogleSignIn(
+                          t,
+                          `${window.location.origin}${returnTo}`,
+                        );
+                        if (message) setError(message);
+                      }}
+                    >
+                      {t("login.google")}
+                    </Button>
+                  </>
+                )}
               </form>
             )}
           </CardContent>

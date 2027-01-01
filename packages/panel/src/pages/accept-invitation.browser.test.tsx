@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 test("accepts the invitation only after the second factor", async () => {
-  const request = vi.spyOn(window, "fetch").mockResolvedValue(new Response("{}"));
+  const request = vi.spyOn(window, "fetch").mockImplementation(async () => new Response("{}"));
   mocks.signInEmail.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
   mocks.verifyTotp.mockResolvedValue({ data: {}, error: null });
   render(
@@ -42,7 +42,10 @@ test("accepts the invitation only after the second factor", async () => {
   await page.getByPlaceholder("Set a password").fill("synthetic-password");
   await page.getByRole("button", { name: "Already registered? Sign in and join" }).click();
   await expect.element(page.getByLabelText("6-digit code")).toBeVisible();
-  expect(request).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalledWith(
+    "/api/auth/organization/accept-invitation",
+    expect.anything(),
+  );
 
   await page.getByLabelText("6-digit code").fill("123456");
   await page.getByRole("button", { name: "Verify" }).click();

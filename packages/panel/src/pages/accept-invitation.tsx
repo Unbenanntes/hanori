@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { startGoogleSignIn, useGoogleSignIn } from "@/lib/google-sign-in";
 import { isTwoFactorRedirect } from "@/lib/two-factor";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,6 +39,7 @@ export function AcceptInvitationPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
+  const googleSignIn = useGoogleSignIn();
 
   useEffect(() => {
     if (!invitationId) return;
@@ -131,22 +133,29 @@ export function AcceptInvitationPage() {
               {error}
             </div>
           )}
-          <form onSubmit={signUp} className="grid gap-3">
+          <form id="invitation-form" method="post" onSubmit={signUp} className="grid gap-3">
             <Input
+              id="name"
+              name="name"
+              autoComplete="name"
               placeholder={t("invitation.namePlaceholder")}
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
             />
             <Input
+              id="email"
+              name="email"
               type="email"
               placeholder={t("invitation.emailPlaceholder")}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
+              autoComplete="username"
               required
             />
             <Input
+              id="password"
+              name="password"
               type="password"
               placeholder={t("invitation.passwordPlaceholder")}
               value={password}
@@ -168,17 +177,21 @@ export function AcceptInvitationPage() {
           >
             {t("invitation.signInAndJoin")}
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            onClick={() =>
-              authClient.signIn.social({ provider: "google", callbackURL: window.location.href })
-            }
-            disabled={loading}
-          >
-            {t("invitation.googleSignInAndJoin")}
-          </Button>
+          {googleSignIn && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={async () => {
+                setError("");
+                const message = await startGoogleSignIn(t, window.location.href);
+                if (message) setError(message);
+              }}
+              disabled={loading}
+            >
+              {t("invitation.googleSignInAndJoin")}
+            </Button>
+          )}
         </CardContent>
       </Card>
     </div>

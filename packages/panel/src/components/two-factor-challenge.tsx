@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 import { twoFactorErrorMessage } from "@/lib/two-factor";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 /** Second sign-in step, shown after the password of an account with two-factor authentication. */
@@ -14,11 +14,12 @@ export function TwoFactorChallenge({
   onCancel: () => void;
 }) {
   const { t } = useTranslation("auth");
-  const inputId = useId();
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  // Password managers recognize the field by a stable ID and name.
+  const inputId = useBackupCode ? "backup-code" : "one-time-code";
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -42,7 +43,7 @@ export function TwoFactorChallenge({
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form id="two-factor-form" method="post" onSubmit={submit} className="flex flex-col gap-4">
       {error && (
         <div
           role="alert"
@@ -57,8 +58,9 @@ export function TwoFactorChallenge({
         </label>
         <Input
           id={inputId}
+          name={inputId}
           aria-describedby={`${inputId}-hint`}
-          key={useBackupCode ? "backup" : "totp"}
+          key={inputId}
           value={code}
           onChange={(event) => setCode(event.target.value)}
           inputMode={useBackupCode ? "text" : "numeric"}
@@ -72,7 +74,7 @@ export function TwoFactorChallenge({
           {useBackupCode ? t("twoFactor.backupCodeHint") : t("twoFactor.codeHint")}
         </p>
       </div>
-      <Button type="submit" disabled={pending || !code.trim()} aria-busy={pending}>
+      <Button type="submit" disabled={pending} aria-busy={pending}>
         {pending ? t("twoFactor.verifying") : t("twoFactor.verify")}
       </Button>
       <div className="flex flex-wrap justify-between gap-2">

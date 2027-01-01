@@ -155,6 +155,11 @@ export const auth = {
     noPendingInvitations: "暂无待处理邀请",
     organizationTitle: "组织",
     ownerDescription: "{{name}} · 所有者可管理所有成员权限。",
+    googleSignIn: "Google 登录",
+    googleSignInDescription:
+      "允许成员用邮箱相同的 Google 账号登录。Google 登录不会要求两步验证码。关闭后，只用 Google 登录的成员需要你发送密码重置链接。",
+    googleSignInNotConfigured:
+      "需要先在服务器上设置 GOOGLE_CLIENT_ID 和 GOOGLE_CLIENT_SECRET 并重启，才能开启。",
     passwordChanged: "密码已修改，其他设备已退出登录。",
     invitationLinkCopied: "邀请链接已复制到剪贴板。",
     invitationLinkGenerated: "邀请链接已生成，请手动复制下方链接。",
@@ -246,6 +251,7 @@ export const auth = {
     invitationAcceptFailed: "接受邀请失败",
     signUpFailed: "注册失败",
     loginFailed: "登录失败",
+    googleUnavailable: "此服务器未开放 Google 登录，请使用邮箱和密码。",
     membershipRequired: "该账号尚未加入工作区，请使用邀请链接注册。",
   },
 } as const;
