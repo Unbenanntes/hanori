@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import sakura from "../../../docs/public/docs/brand/hanori-sakura-v1.webp";
 import { authClient } from "@/lib/auth-client";
 import { authFetch } from "@/lib/client";
-import { startGoogleSignIn } from "@/lib/google-sign-in";
+import { startGoogleSignIn, useGoogleSignIn } from "@/lib/google-sign-in";
 import { isTwoFactorRedirect } from "@/lib/two-factor";
 import { LockKeyhole, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -24,6 +24,7 @@ export function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
+  const googleSignIn = useGoogleSignIn();
 
   const enterWorkspace = async () => {
     const membership = await authFetch("/api/authz/me");
@@ -147,25 +148,29 @@ export function LoginPage() {
                 <Button type="submit" disabled={loading}>
                   {loading ? t("login.submitting") : t("login.submit")}
                 </Button>
-                <div className="text-muted-foreground flex items-center gap-3 text-xs">
-                  <div className="bg-border h-px flex-1" />
-                  <span>{t("login.separator")}</span>
-                  <div className="bg-border h-px flex-1" />
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={async () => {
-                    setError("");
-                    const message = await startGoogleSignIn(
-                      t,
-                      `${window.location.origin}${returnTo}`,
-                    );
-                    if (message) setError(message);
-                  }}
-                >
-                  {t("login.google")}
-                </Button>
+                {googleSignIn && (
+                  <>
+                    <div className="text-muted-foreground flex items-center gap-3 text-xs">
+                      <div className="bg-border h-px flex-1" />
+                      <span>{t("login.separator")}</span>
+                      <div className="bg-border h-px flex-1" />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={async () => {
+                        setError("");
+                        const message = await startGoogleSignIn(
+                          t,
+                          `${window.location.origin}${returnTo}`,
+                        );
+                        if (message) setError(message);
+                      }}
+                    >
+                      {t("login.google")}
+                    </Button>
+                  </>
+                )}
               </form>
             )}
           </CardContent>

@@ -1,5 +1,6 @@
 import "./settings.css";
 import { AsrSettingsPanel } from "./asr-settings-panel";
+import { GoogleSignInSettings } from "./google-sign-in-settings";
 import { TwoFactorSettings } from "./two-factor-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -710,6 +711,7 @@ export function SettingsPage() {
                 </div>
                 <span className="settings-role">{t("roles.owner")}</span>
               </div>
+              <GoogleSignInSettings />
             </SettingsSection>
           )}
         </div>

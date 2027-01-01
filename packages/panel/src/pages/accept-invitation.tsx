@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
-import { startGoogleSignIn } from "@/lib/google-sign-in";
+import { startGoogleSignIn, useGoogleSignIn } from "@/lib/google-sign-in";
 import { isTwoFactorRedirect } from "@/lib/two-factor";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,6 +39,7 @@ export function AcceptInvitationPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
+  const googleSignIn = useGoogleSignIn();
 
   useEffect(() => {
     if (!invitationId) return;
@@ -176,19 +177,21 @@ export function AcceptInvitationPage() {
           >
             {t("invitation.signInAndJoin")}
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            onClick={async () => {
-              setError("");
-              const message = await startGoogleSignIn(t, window.location.href);
-              if (message) setError(message);
-            }}
-            disabled={loading}
-          >
-            {t("invitation.googleSignInAndJoin")}
-          </Button>
+          {googleSignIn && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={async () => {
+                setError("");
+                const message = await startGoogleSignIn(t, window.location.href);
+                if (message) setError(message);
+              }}
+              disabled={loading}
+            >
+              {t("invitation.googleSignInAndJoin")}
+            </Button>
+          )}
         </CardContent>
       </Card>
     </div>

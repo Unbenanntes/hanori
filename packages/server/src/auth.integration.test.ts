@@ -24,7 +24,7 @@ function totp(totpURI: string): string {
 }
 
 // Explicit opt-in; never use the application's DATABASE_URL.
-describe.skipIf(!url)("two-factor authentication with PostgreSQL", () => {
+describe.skipIf(!url)("authentication with PostgreSQL", () => {
   let connection: ReturnType<typeof createDb>;
   let auth: AppAuth;
   let routes: ReturnType<typeof authzRoutes>;
@@ -56,6 +56,7 @@ describe.skipIf(!url)("two-factor authentication with PostgreSQL", () => {
   /** A browser with its own cookies. */
   function createBrowser() {
     const jar = new Map<string, string>();
+    const cookie = () => [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
     const call = async (
       send: (request: Request) => Response | Promise<Response>,
       path: string,
@@ -66,7 +67,7 @@ describe.skipIf(!url)("two-factor authentication with PostgreSQL", () => {
           headers: {
             "Content-Type": "application/json",
             Origin: BASE_URL,
-            Cookie: [...jar].map(([name, value]) => `${name}=${value}`).join("; "),
+            Cookie: cookie(),
           },
           ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
         }),
@@ -84,6 +85,7 @@ describe.skipIf(!url)("two-factor authentication with PostgreSQL", () => {
       return { status: response.status, body: json };
     };
     return {
+      cookie,
       auth: (path: string, body?: unknown) => call(auth.handler, `/api/auth${path}`, body),
       authz: (path: string, body?: unknown) => call((request) => routes.fetch(request), path, body),
       signIn: (email: string) =>
@@ -200,5 +202,59 @@ describe.skipIf(!url)("two-factor authentication with PostgreSQL", () => {
     const list = await owner.authz("/members");
     const self = list.body.data.find((row: { email: string }) => row.email === ownerEmail);
     expect((await owner.authz(`/members/${self.id}/reset-two-factor`, {})).status).toBe(400);
+  });
+
+  it("keeps Google sign-in off until the owner turns it on", async () => {
+    const google = createAuth(connection.db, {
+      baseURL: BASE_URL,
+      secret: "test-secret".repeat(3),
+      ownerEmail,
+      googleClientId: "synthetic-id",
+      googleClientSecret: "synthetic-secret",
+    });
+    const googleRoutes = authzRoutes(google, connection.db, BASE_URL);
+    const start = (path = "/sign-in/social") =>
+      google.handler(
+        new Request(`${BASE_URL}/api/auth${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: BASE_URL },
+          body: JSON.stringify({ provider: "google", callbackURL: "/" }),
+        }),
+      );
+    // oxlint-disable-next-line no-explicit-any -- the assertions check the shape
+    const json = async (response: Response): Promise<any> => response.json();
+    const offered = async (target = googleRoutes) =>
+      (await json(await target.request("/sign-in-methods"))).data.google;
+    const { owner, browser } = await createMember();
+    const toggle = (enabled: boolean, by = owner, target = googleRoutes) =>
+      target.request("/google-sign-in", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: by.cookie() },
+        body: JSON.stringify({ enabled }),
+      });
+
+    expect(await offered()).toBe(false);
+    for (const response of [
+      await start(),
+      await start("/link-social"),
+      await google.handler(new Request(`${BASE_URL}/api/auth/callback/google?code=a&state=b`)),
+    ]) {
+      expect(response.status).toBe(403);
+      expect((await json(response)).code).toBe("GOOGLE_SIGN_IN_DISABLED");
+    }
+
+    expect((await toggle(true, browser)).status).toBe(403);
+    // Without credentials there is nothing to turn on.
+    expect((await toggle(true, owner, routes)).status).toBe(400);
+    expect((await toggle(true)).status).toBe(200);
+    expect(await offered()).toBe(true);
+    expect(await offered(routes)).toBe(false);
+    const started = await start();
+    expect(started.status).toBe(200);
+    expect((await json(started)).url).toContain("accounts.google.com");
+
+    expect((await toggle(false)).status).toBe(200);
+    expect(await offered()).toBe(false);
+    expect((await start()).status).toBe(403);
   });
 });

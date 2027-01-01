@@ -328,3 +328,28 @@ test("lets the owner reset the second factor of a member after a confirmation", 
   await expect.element(page.getByRole("status")).toHaveTextContent("off for Test Editor");
   expect(mocks.fetch).toHaveBeenCalledWith(path, { method: "POST" });
 });
+
+test("lets the owner turn on Google sign-in once the server has credentials", async () => {
+  const path = "/api/authz/google-sign-in";
+  const existing = mocks.fetch.getMockImplementation()!;
+  let state = { configured: false, enabled: false };
+  mocks.fetch.mockImplementation(async (called: string, options?: RequestInit) => {
+    if (called !== path) return existing(called, options);
+    if (options?.method === "PUT") state = { ...state, ...JSON.parse(String(options.body)) };
+    return response({ ok: true, data: state });
+  });
+  const toggle = page.getByRole("switch", { name: "Google sign-in" });
+
+  const view = await render(<SettingsPage />);
+  await expect.element(page.getByText("first set GOOGLE_CLIENT_ID")).toBeVisible();
+  await expect.element(toggle).toBeDisabled();
+  await view.unmount();
+
+  state = { configured: true, enabled: false };
+  await render(<SettingsPage />);
+  await expect.element(toggle).toBeEnabled();
+  await expect.element(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect.element(toggle).toBeChecked();
+  expect(state.enabled).toBe(true);
+});

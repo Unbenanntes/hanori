@@ -16,6 +16,7 @@ import { createAccessControl, getOrgAdapter, organization, twoFactor } from "bet
 import type { Auth } from "better-auth";
 import { and, eq, gt } from "drizzle-orm";
 import { PRODUCT_NAME } from "@cos-tool-bot/shared";
+import { isGoogleSignInEnabled } from "./services/google-sign-in.js";
 
 export const AUTH_ORGANIZATION_SLUG = "cos-tool-bot";
 
@@ -138,9 +139,21 @@ export function createAuth(db: Database, config: AuthConfig): AppAuth {
     },
     plugins: [organization(organizationOptions), twoFactor()],
     hooks: {
-      // The plugin would replace the secret of an enrolled account without asking for a code,
-      // so a stale settings tab could lock the user out.
       before: createAuthMiddleware(async (ctx) => {
+        // Google is the only social provider, so these paths have no other use.
+        if (
+          ctx.path === "/sign-in/social" ||
+          ctx.path === "/link-social" ||
+          ctx.path.startsWith("/callback/")
+        ) {
+          if (await isGoogleSignInEnabled(db)) return;
+          throw new APIError("FORBIDDEN", {
+            code: "GOOGLE_SIGN_IN_DISABLED",
+            message: "Google sign-in is turned off",
+          });
+        }
+        // The plugin would replace the secret of an enrolled account without asking for a code,
+        // so a stale settings tab could lock the user out.
         if (ctx.path !== "/two-factor/enable") return;
         const session = await getSessionFromCtx(ctx);
         if (session?.user.twoFactorEnabled) {

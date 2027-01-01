@@ -30,7 +30,7 @@ description: 环境变量分类参考、密钥轮换规则与可选服务配置�
 | `ADMIN_CHAT_IDS`                            | 首次迁移写入的管理员 Telegram ID 数组                     |
 | `ENCRYPTION_KEY`                            | 加密 Bot Token、API Key 等敏感配置的稳定密钥              |
 | `MINI_APP_SESSION_SECRET`                   | Mini App 独立会话签名密钥                                 |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | 可选 Google OAuth，须成对配置                             |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | 可选 Google OAuth，须成对配置，并由所有者在面板中开启     |
 
 - **必填 `ENCRYPTION_KEY`**：含本地开发在内的所有环境都必须设置非空值，缺失会拒绝启动。应用按原值派生密钥，首尾空格也计入其中。
   - 全新 Docker 实例：按[Docker 部署](/docs/self-hosting/docker)运行 `./scripts/init-env.sh --email owner@example.com --url https://bot.example.com` 生成；

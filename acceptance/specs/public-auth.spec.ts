@@ -12,12 +12,13 @@ test.describe("public auth pages", () => {
       steps: ["Open /login"],
       expected: [
         "Login card with email and password fields is visible",
-        "Submit and Google sign-in buttons are present",
+        "Submit button is present; Google sign-in stays hidden until the owner turns it on",
         "No horizontal overflow",
       ],
     });
     await page.goto("/login");
     await expect(page.getByRole("button", { name: /sign in|log in|登录/i }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /google/i })).toBeHidden();
     await acceptance.checkpoint("login-page");
   });
 

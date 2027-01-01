@@ -17,6 +17,8 @@ import {
   type AuthVariables,
 } from "../middleware/better-auth.js";
 
+import { isGoogleSignInEnabled, setGoogleSignInEnabled } from "../services/google-sign-in.js";
+
 type Auth = AppAuth;
 
 const inviteSchema = z.object({
@@ -33,12 +35,18 @@ const resetSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 
+const googleSignInSchema = z.object({ enabled: z.boolean() });
+
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
 function authzError(message: string, status: 400 | 403 | 404 = 400): never {
   throw new HTTPException(status, { message });
+}
+
+function isGoogleConfigured(auth: Auth): boolean {
+  return Boolean(auth.options.socialProviders?.google);
 }
 
 export function authzRoutes(auth: Auth, db: Database, baseURL: string) {
@@ -67,7 +75,32 @@ export function authzRoutes(auth: Auth, db: Database, baseURL: string) {
         await context.internalAdapter.deleteUserSessions(verification.value);
         return c.json({ ok: true as const });
       })
+      // The sign-in page needs this before a session exists.
+      .get("/sign-in-methods", async (c) =>
+        c.json({
+          ok: true as const,
+          data: { google: isGoogleConfigured(auth) && (await isGoogleSignInEnabled(db)) },
+        }),
+      )
       .use("*", requireAuth(auth, db))
+      .get("/google-sign-in", requireRoles(ownerOnly), async (c) =>
+        c.json({
+          ok: true as const,
+          data: { configured: isGoogleConfigured(auth), enabled: await isGoogleSignInEnabled(db) },
+        }),
+      )
+      .put(
+        "/google-sign-in",
+        requireRoles(ownerOnly),
+        zValidator("json", googleSignInSchema),
+        async (c) => {
+          const { enabled } = c.req.valid("json");
+          const configured = isGoogleConfigured(auth);
+          if (enabled && !configured) authzError("服务器未配置 Google 登录", 400);
+          await setGoogleSignInEnabled(db, enabled);
+          return c.json({ ok: true as const, data: { configured, enabled } });
+        },
+      )
       .get("/me", (c) => {
         const user = c.get("authUser");
         const member = c.get("authMember");

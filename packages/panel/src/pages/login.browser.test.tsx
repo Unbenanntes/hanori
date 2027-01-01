@@ -36,6 +36,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -178,16 +179,29 @@ test("gives password managers stable fields in both steps", async () => {
   await expect.element(page.getByLabelText("Password")).toHaveAttribute("name", "password");
 });
 
-test("explains why Google sign-in cannot start", async () => {
+test("offers Google sign-in only when the server has it turned on", async () => {
+  const methods = vi.spyOn(window, "fetch");
+  methods.mockResolvedValueOnce(Response.json({ ok: true, data: { google: false } }));
+  const view = await render(
+    <MemoryRouter>
+      <LoginPage />
+    </MemoryRouter>,
+  );
+  await vi.waitFor(() => expect(methods).toHaveBeenCalledWith("/api/authz/sign-in-methods"));
+  await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Google" })).not.toBeInTheDocument();
+  await view.unmount();
+
+  methods.mockResolvedValueOnce(Response.json({ ok: true, data: { google: true } }));
   authMocks.signInSocial.mockResolvedValueOnce({
     data: null,
-    error: { code: "PROVIDER_NOT_FOUND", status: 404 },
+    error: { code: "GOOGLE_SIGN_IN_DISABLED", status: 403 },
   });
-  render(
+  await render(
     <MemoryRouter>
       <LoginPage />
     </MemoryRouter>,
   );
   await page.getByRole("button", { name: "Google" }).click();
-  await expect.element(page.getByRole("alert")).toHaveTextContent("isn't set up on this server");
+  await expect.element(page.getByRole("alert")).toHaveTextContent("isn't available on this server");
 });

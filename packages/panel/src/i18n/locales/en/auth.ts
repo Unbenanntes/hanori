@@ -165,6 +165,11 @@ export const auth = {
     noPendingInvitations: "No pending invitations",
     organizationTitle: "Organization",
     ownerDescription: "{{name}} · Owners can manage all member permissions.",
+    googleSignIn: "Google sign-in",
+    googleSignInDescription:
+      "Let members sign in with a Google account that has the same email address. Google sign-in doesn't ask for a two-factor code. If you turn it off, members who only use Google need a password reset link from you.",
+    googleSignInNotConfigured:
+      "To turn this on, first set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the server and restart it.",
     passwordChanged: "Password updated. Other devices have been signed out.",
     invitationLinkCopied: "Invitation link copied to clipboard.",
     invitationLinkGenerated: "Invitation link ready. Copy it below.",
@@ -258,7 +263,8 @@ export const auth = {
     invitationAcceptFailed: "Failed to accept invitation",
     signUpFailed: "Registration failed",
     loginFailed: "Sign-in failed",
-    googleNotConfigured: "Google sign-in isn't set up on this server. Use your email and password.",
+    googleUnavailable:
+      "Google sign-in isn't available on this server. Use your email and password.",
     membershipRequired:
       "This account isn't in the workspace yet. Register using an invitation link.",
   },
