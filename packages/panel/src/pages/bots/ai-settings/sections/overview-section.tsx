@@ -36,7 +36,7 @@ export function OverviewSection({
   return (
     <div className="space-y-5">
       {!activeProvider && config.enabled && (
-        <div className="text-foreground flex items-start gap-3 rounded-lg border bg-white p-4">
+        <div className="text-foreground bg-card flex items-start gap-3 rounded-lg border p-4">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <div className="text-sm">
             <p className="font-semibold">{t("overview.providerRequired")}</p>
@@ -69,7 +69,7 @@ export function OverviewSection({
         </div>
       </Card>
 
-      <div className="divide-y rounded-xl border bg-white">
+      <div className="bg-card divide-y rounded-xl border">
         <OverviewCard
           icon={Boxes}
           label={t("common.provider")}

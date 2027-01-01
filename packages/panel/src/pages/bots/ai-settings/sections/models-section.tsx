@@ -147,7 +147,7 @@ export function ModelsSection({
               aria-label={t("models.manualAddInput")}
               placeholder={t("models.manualAddPlaceholder")}
               rows={2}
-              className="min-h-16 resize-y bg-white font-mono text-xs"
+              className="bg-card min-h-16 resize-y font-mono text-xs"
             />
             <Button
               type="button"
@@ -225,7 +225,7 @@ export function ModelsSection({
             value={modelCommandAccess}
             onValueChange={(value) => onModelCommandAccessChange(value as "admin" | "all")}
           >
-            <label className="hover:bg-background flex cursor-pointer items-center gap-3 rounded-lg border bg-white p-3">
+            <label className="hover:bg-background bg-card flex cursor-pointer items-center gap-3 rounded-lg border p-3">
               <RadioGroupItem value="admin" />
               <span>
                 <span className="block text-sm font-medium">{t("models.adminOnly")}</span>
@@ -234,7 +234,7 @@ export function ModelsSection({
                 </span>
               </span>
             </label>
-            <label className="hover:bg-background flex cursor-pointer items-center gap-3 rounded-lg border bg-white p-3">
+            <label className="hover:bg-background bg-card flex cursor-pointer items-center gap-3 rounded-lg border p-3">
               <RadioGroupItem value="all" />
               <span>
                 <span className="block text-sm font-medium">{t("models.allUsers")}</span>

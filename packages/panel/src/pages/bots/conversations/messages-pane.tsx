@@ -27,7 +27,7 @@ function ScrollButtons({
       <button
         type="button"
         disabled={!canScrollUp}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-10 items-center justify-center rounded-xl bg-white/95 shadow-[0_0_0_1px_rgb(48_39_52/0.07),0_4px_12px_rgb(48_39_52/0.09)] backdrop-blur transition-[color,opacity,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96] disabled:pointer-events-none disabled:opacity-35"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring bg-card/95 flex size-10 items-center justify-center rounded-xl shadow-[0_0_0_1px_rgb(48_39_52/0.07),0_4px_12px_rgb(48_39_52/0.09)] backdrop-blur transition-[color,opacity,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96] disabled:pointer-events-none disabled:opacity-35"
         onClick={() => scrollTo(0)}
         aria-label={t("conversations.scrollFirst")}
         title={t("conversations.scrollTop")}
@@ -37,7 +37,7 @@ function ScrollButtons({
       <button
         type="button"
         disabled={!canScrollDown}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex size-10 items-center justify-center rounded-xl bg-white/95 shadow-[0_0_0_1px_rgb(48_39_52/0.07),0_4px_12px_rgb(48_39_52/0.09)] backdrop-blur transition-[color,opacity,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96] disabled:pointer-events-none disabled:opacity-35"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring bg-card/95 flex size-10 items-center justify-center rounded-xl shadow-[0_0_0_1px_rgb(48_39_52/0.07),0_4px_12px_rgb(48_39_52/0.09)] backdrop-blur transition-[color,opacity,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96] disabled:pointer-events-none disabled:opacity-35"
         onClick={() => scrollTo(containerRef.current?.scrollHeight ?? 0)}
         aria-label={t("conversations.scrollLast")}
         title={t("conversations.scrollBottom")}
@@ -147,7 +147,7 @@ export function MessagesPane({
           ) : (
             <ol
               ref={listRef}
-              className="divide-border divide-y overflow-hidden rounded-xl bg-white shadow-[0_0_0_1px_rgb(48_39_52/0.055),0_1px_2px_rgb(48_39_52/0.04)]"
+              className="divide-border bg-card divide-y overflow-hidden rounded-xl shadow-[0_0_0_1px_rgb(48_39_52/0.055),0_1px_2px_rgb(48_39_52/0.04)]"
               aria-label={t("conversations.messageListLabel")}
             >
               {visibleMessages.map((message) => (
@@ -180,7 +180,7 @@ export function MessagesPane({
         totalPages={totalPages}
         disabled={navigationDisabled}
         onPageChange={onPageChange}
-        className="border-border/80 flex shrink-0 items-center justify-center gap-2 border-t bg-white px-3 py-2"
+        className="border-border/80 bg-card flex shrink-0 items-center justify-center gap-2 border-t px-3 py-2"
       />
     </div>
   );

@@ -33,7 +33,7 @@ export function SelectMenu({
         id={id}
         aria-label={ariaLabel}
         className={cn(
-          "border-input focus-visible:ring-ring/20 focus-visible:border-primary flex h-10 w-full items-center justify-between rounded-lg border bg-white px-3 text-sm shadow-sm outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
+          "border-input focus-visible:ring-ring/20 focus-visible:border-primary flex h-10 w-full items-center justify-between rounded-lg border bg-card px-3 text-sm shadow-sm outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
       >
@@ -46,7 +46,7 @@ export function SelectMenu({
         <SelectPrimitive.Content
           position="popper"
           sideOffset={6}
-          className="z-[70] max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border bg-white p-1 shadow-xl"
+          className="bg-card z-[70] max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border p-1 shadow-xl"
         >
           <SelectPrimitive.Viewport>
             {options.map((option) => (

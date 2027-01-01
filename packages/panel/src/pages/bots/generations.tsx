@@ -333,7 +333,7 @@ function BotGenerationsContent({ botId }: { botId: string }) {
               {t("generations.archiveDescription")}
             </p>
           </div>
-          <div className="border-border rounded-xl border bg-white/60 px-4 py-3 backdrop-blur">
+          <div className="border-border bg-card/60 rounded-xl border px-4 py-3 backdrop-blur">
             <div className="text-2xl font-semibold tabular-nums">
               {list.result ? numberFormatter.format(total) : "—"}
             </div>

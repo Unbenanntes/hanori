@@ -11,7 +11,6 @@ import {
   IMAGE_EXTENSIONS,
   TEXT_EXTENSIONS,
 } from "@cos-tool-bot/shared";
-import Editor, { type BeforeMount } from "@monaco-editor/react";
 import {
   Archive,
   ArrowLeft,
@@ -34,49 +33,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 
-const configureEditorTheme: BeforeMount = (monaco) => {
-  const styles = getComputedStyle(document.documentElement);
-  const color = (token: string) => {
-    const value = styles.getPropertyValue(`--color-${token}`).trim();
-    // Monaco requires full hex values; production CSS can shorten them.
-    return /^#[\da-f]{3,4}$/i.test(value)
-      ? `#${value
-          .slice(1)
-          .split("")
-          .map((digit) => digit + digit)
-          .join("")}`
-      : value;
-  };
-  monaco.editor.defineTheme("hanori", {
-    base: "vs",
-    inherit: true,
-    rules: [
-      { token: "comment", foreground: color("muted-foreground").slice(1) },
-      { token: "string", foreground: color("lilac-foreground").slice(1) },
-      { token: "number", foreground: color("primary").slice(1) },
-      { token: "keyword", foreground: color("primary").slice(1) },
-    ],
-    colors: {
-      "editor.background": color("card"),
-      "editor.foreground": color("foreground"),
-      "editorCursor.foreground": color("primary"),
-      "editor.selectionBackground": color("accent"),
-      "editor.inactiveSelectionBackground": color("surface-subtle"),
-      "editor.lineHighlightBackground": color("surface-subtle"),
-      "editorLineNumber.foreground": color("muted-foreground"),
-      "editorLineNumber.activeForeground": color("primary"),
-      "editorWidget.background": color("card"),
-      "editorWidget.border": color("border"),
-      "editorSuggestWidget.selectedBackground": color("accent"),
-      "editorSuggestWidget.highlightForeground": color("primary"),
-      focusBorder: color("primary"),
-    },
-  });
-};
+const CodeEditor = lazy(() => import("@/components/code-editor"));
 
 interface FileEntry {
   name: string;
@@ -694,7 +655,7 @@ export function BotFilesPage() {
       </div>
 
       <div
-        className="flex overflow-hidden rounded-xl border bg-white"
+        className="bg-card flex overflow-hidden rounded-xl border"
         style={{ height: "calc(100dvh - 210px)" }}
       >
         {/* File list sidebar */}
@@ -874,7 +835,7 @@ export function BotFilesPage() {
                           type="button"
                           className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
                             isInjectable
-                              ? "border-primary bg-primary text-white"
+                              ? "border-primary bg-primary text-primary-foreground"
                               : "border-muted-foreground/30 hover:border-primary"
                           }`}
                           title={
@@ -997,24 +958,20 @@ export function BotFilesPage() {
                     <Loader2 className="h-4 w-4 animate-spin" /> {t("files.loadingFile")}
                   </div>
                 ) : fileCategory === "text" ? (
-                  <Editor
-                    height="100%"
-                    language={editorLanguage}
-                    value={content}
-                    onChange={(value) => setContent(value ?? "")}
-                    theme="hanori"
-                    beforeMount={configureEditorTheme}
-                    options={{
-                      automaticLayout: true,
-                      minimap: { enabled: false },
-                      wordWrap: "on",
-                      lineNumbers: "on",
-                      fontSize: 14,
-                      tabSize: 2,
-                      scrollBeyondLastLine: false,
-                      padding: { top: 8 },
-                    }}
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="text-muted-foreground flex h-full items-center justify-center gap-2 text-sm">
+                        <Loader2 className="h-4 w-4 animate-spin" /> {t("files.loadingFile")}
+                      </div>
+                    }
+                  >
+                    <CodeEditor
+                      key={selectedFile}
+                      language={editorLanguage}
+                      initialValue={content}
+                      onChange={setContent}
+                    />
+                  </Suspense>
                 ) : fileCategory === "image" && imageUrl ? (
                   <div className="bg-code flex h-full items-center justify-center p-4">
                     <img

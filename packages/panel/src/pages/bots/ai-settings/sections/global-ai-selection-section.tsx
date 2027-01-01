@@ -47,7 +47,7 @@ export function GlobalAiSelectionSection({
       <CardHeader className="border-border border-b p-4 sm:p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <span className="text-primary mt-0.5 flex size-9 items-center justify-center rounded-xl bg-white/75">
+            <span className="text-primary bg-card/75 mt-0.5 flex size-9 items-center justify-center rounded-xl">
               <RadioTower className="size-4" />
             </span>
             <div>
@@ -97,7 +97,7 @@ export function GlobalAiSelectionSection({
           </div>
         </div>
 
-        <div className="border-border flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-white/75 px-3 py-2">
+        <div className="border-border bg-card/75 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2">
           <div>
             <p className="text-foreground text-sm font-semibold">{t("selection.publicTitle")}</p>
             <p className="text-muted-foreground mt-0.5 text-xs">

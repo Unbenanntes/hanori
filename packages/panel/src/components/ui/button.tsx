@@ -3,8 +3,8 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 
 const variants = {
   default: "bg-primary text-primary-foreground hover:bg-primary-hover",
-  destructive: "bg-destructive text-white hover:bg-destructive-hover",
-  outline: "border border-input bg-white hover:border-primary/40 hover:bg-accent/50",
+  destructive: "bg-destructive text-destructive-foreground hover:bg-destructive-hover",
+  outline: "border border-input bg-card hover:border-primary/40 hover:bg-accent/50",
   ghost: "hover:bg-accent hover:text-accent-foreground",
 } as const;
 

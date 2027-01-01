@@ -10,6 +10,12 @@ export const common = {
     english: "English",
     simplifiedChinese: "简体中文",
   },
+  theme: {
+    label: "Appearance",
+    system: "Match system",
+    light: "Light",
+    dark: "Dark",
+  },
   common: {
     add: "Add",
     back: "Back",

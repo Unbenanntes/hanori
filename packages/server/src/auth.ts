@@ -177,15 +177,18 @@ export async function ensureAuthBootstrap(
         "AUTH_OWNER_EMAIL is configured but PANEL_PASSWORD is missing for initial auth bootstrap",
       );
     }
-    user = await context.internalAdapter.createUser({
-      id: context.generateId({ model: "user" }) || crypto.randomUUID(),
-      name: email.split("@")[0] || "Owner",
-      email,
-      emailVerified: true,
-      image: null,
-      createdAt: now,
-      updatedAt: now,
-    });
+    user = await context.internalAdapter.createUser(
+      {
+        id: context.generateId({ model: "user" }) || crypto.randomUUID(),
+        name: email.split("@")[0] || "Owner",
+        email,
+        emailVerified: true,
+        image: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      { method: "email-password" },
+    );
     const password = await context.password.hash(initialPassword);
     await context.internalAdapter.createAccount({
       id: context.generateId({ model: "account" }) || crypto.randomUUID(),

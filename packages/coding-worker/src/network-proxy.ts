@@ -13,7 +13,7 @@ export function configureWorkerProxy(
   if (!httpProxy || !httpsProxy) {
     throw new Error("Both HTTP_PROXY and HTTPS_PROXY are required for the coding worker");
   }
-  const agent = new EnvHttpProxyAgent({ httpProxy, httpsProxy, noProxy: "" });
+  const agent = new EnvHttpProxyAgent({ httpProxy, httpsProxy, noProxy: "", proxyTunnel: true });
   setGlobalDispatcher(agent);
   return agent;
 }

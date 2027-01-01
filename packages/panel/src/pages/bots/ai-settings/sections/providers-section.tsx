@@ -209,7 +209,7 @@ export function ProvidersSection({
                       {t("providers.format")}
                     </label>
                     <SelectMenu
-                      className="border-input flex h-9 w-full rounded-md border bg-white px-2 text-sm"
+                      className="border-input bg-card flex h-9 w-full rounded-md border px-2 text-sm"
                       value={p.providerFormat}
                       onValueChange={(value) =>
                         updateProviderFormat(p, value as "openai" | "gemini")

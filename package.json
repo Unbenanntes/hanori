@@ -78,6 +78,22 @@
       "rolldown",
       "simple-git-hooks",
       "@tailwindcss/oxide"
-    ]
+    ],
+    "overrides": {
+      "@ai-sdk/provider-utils@<4.0.33": "^4.0.33",
+      "cross-spawn@7": "^7.1.1",
+      "diff@7": "^8.0.3",
+      "esbuild@<0.25": "^0.28.1",
+      "glob@>=9 <15": "^15.0.14",
+      "ip-address@10": "^10.7.4",
+      "minimatch@>=7 <11": "^11.0.8",
+      "parse5@7": "^8.1.1",
+      "semver@7": "^7.8.6",
+      "seroval@1": "^1.6.8",
+      "tinypool@2": "^2.1.2",
+      "undici@8": "^8.14.1",
+      "valibot@1": "^1.4.2",
+      "yaml@<2.8.3": "^2.9.1"
+    }
   }
 }

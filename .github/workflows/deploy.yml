@@ -1,0 +1,135 @@
+# Builds the images for a tested main commit, then moves the production branch to it.
+# The server follows that branch by itself (infrastructure/auto-deploy); nothing here connects to it.
+# Inert until the repository variable DEPLOY_URL is set.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  build:
+    if: >-
+      vars.DEPLOY_URL != '' && (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_repository.full_name == github.repository)
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { target: app, image: hanori }
+          - { target: quote-worker, image: hanori-quote-worker }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      # Image names must be lowercase, the organization name is not.
+      - name: Resolve the image name
+        id: image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.image.outputs.name }}:${{ env.SHA }}
+          build-args: APP_VERSION=${{ env.SHA }}
+          cache-from: type=gha,scope=${{ matrix.target }}-amd64
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}-amd64
+
+  promote:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: production
+      url: ${{ vars.DEPLOY_URL }}
+    permissions:
+      contents: write
+      checks: read
+    steps:
+      # The server pulls without credentials, so a private package must stop the rollout here.
+      - name: Check that the images can be pulled anonymously
+        run: |
+          for image in hanori hanori-quote-worker; do
+            name="${GITHUB_REPOSITORY_OWNER,,}/$image"
+            token=$(curl -fsS "https://ghcr.io/token?scope=repository:$name:pull" | jq -r .token) || token=""
+            if ! curl -fsSI -o /dev/null -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' \
+              -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+              "https://ghcr.io/v2/$name/manifests/$SHA"; then
+              echo "::error::ghcr.io/$name:$SHA is not publicly readable. Set the package to public, then re-run this job."
+              exit 1
+            fi
+          done
+
+      - name: Move the production branch
+        id: promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=check" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success")] | length')
+          if [[ "$passed" == 0 ]]; then
+            echo "::error::CI has not passed for $SHA."
+            exit 1
+          fi
+          relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/production...$SHA" --jq .status)
+          if [[ "$relation" == behind ]]; then
+            echo "::notice::Production is already past this commit."
+            exit 0
+          fi
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/production" \
+            -f sha="$SHA" -F force=false --silent
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the server to run this commit
+        if: steps.promote.outputs.moved == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_URL: ${{ vars.DEPLOY_URL }}
+        run: |
+          for _ in {1..120}; do
+            if curl -fsS --max-time 8 "${DEPLOY_URL%/}/api/health/ready" 2>/dev/null |
+              jq -e --arg sha "$SHA" '.status == "ready" and .version == $sha' >/dev/null; then
+              echo "The server is ready at $SHA."
+              exit 0
+            fi
+            sleep 15
+          done
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/production" --jq .object.sha)
+          if [[ "$head" != "$SHA" ]]; then
+            echo "::notice::A newer commit was promoted while this one was waiting."
+            exit 0
+          fi
+          echo "::error::The server did not report $SHA in time. Check: journalctl -u hanori-deploy"
+          exit 1
