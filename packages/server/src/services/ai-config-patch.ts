@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { ownerOrAdmin } from "../middleware/better-auth.js";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { EMBEDDING_DIMENSIONS } from "@cos-tool-bot/database";
 import {
   DEFAULT_AI_EXECUTION_CONFIG,
@@ -237,6 +238,20 @@ export function absorbAiConfigPatch(input: AbsorbAiConfigPatchInput): AiConfigSt
   ) {
     throw new HTTPException(403, { message: "只有 owner 或 admin 可以修改 Agent 配置" });
   }
+  const webToolsConfig = mergeWebToolsConfigUpdate(
+    existingMigrated?.webToolsConfig,
+    patch.webToolsConfig,
+  );
+  // The list opens private addresses to the web tools and RSS, so it is not an ordinary setting.
+  if (
+    !ownerOrAdmin.has(actorRole) &&
+    !isDeepStrictEqual(
+      webToolsConfig?.trustedPrivateHosts ?? [],
+      existingMigrated?.webToolsConfig?.trustedPrivateHosts ?? [],
+    )
+  ) {
+    throw new HTTPException(403, { message: "只有 owner 或 admin 可以修改可信内网主机" });
+  }
   const selectedAgentToolsConfig = patch.agentToolsConfig ?? current?.agentToolsConfig;
   const agentToolsConfig = selectedAgentToolsConfig ? { ...selectedAgentToolsConfig } : undefined;
   if (agentToolsConfig?.agents) {
@@ -383,10 +398,7 @@ export function absorbAiConfigPatch(input: AbsorbAiConfigPatchInput): AiConfigSt
     conversationConfig,
     memoryConfig: patch.memoryConfig,
     stickerPacks: patch.stickerPacks ?? current?.stickerPacks,
-    webToolsConfig: mergeWebToolsConfigUpdate(
-      existingMigrated?.webToolsConfig,
-      patch.webToolsConfig,
-    ),
+    webToolsConfig,
     mapToolsConfig: mergeMapToolsConfigUpdate(
       existingMigrated?.mapToolsConfig,
       patch.mapToolsConfig,

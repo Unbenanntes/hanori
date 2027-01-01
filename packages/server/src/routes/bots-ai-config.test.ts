@@ -50,7 +50,7 @@ function requestBody() {
   };
 }
 
-function ownerContext() {
+function memberContext(role: string) {
   return async (
     c: { set: (key: keyof AuthVariables, value: never) => void },
     next: () => Promise<void>,
@@ -59,7 +59,7 @@ function ownerContext() {
       id: "member-1",
       userId: "user-1",
       organizationId: "org-1",
-      role: "owner",
+      role,
     } as never);
     await next();
   };
@@ -83,7 +83,12 @@ function routeDatabase(
   } as unknown as Database;
 }
 
-function routeApp(db: Database, botPool: BotPool, chatAiSelectionService?: ChatAiSelectionService) {
+function routeApp(
+  db: Database,
+  botPool: BotPool,
+  chatAiSelectionService?: ChatAiSelectionService,
+  role = "owner",
+) {
   return new Hono<{ Variables: AuthVariables }>()
     .onError((error, c) => {
       if (error instanceof HTTPException) {
@@ -91,7 +96,7 @@ function routeApp(db: Database, botPool: BotPool, chatAiSelectionService?: ChatA
       }
       return c.json({ ok: false as const, error: "Internal Server Error" }, 500);
     })
-    .use("*", ownerContext())
+    .use("*", memberContext(role))
     .route(
       "/api/bots",
       botsRoutes(db, botPool, {} as ModelCapabilityService, undefined, chatAiSelectionService),
@@ -1422,5 +1427,52 @@ describe("AI setting bounds on full-page saves", () => {
 
     expect(response.status).toBe(400);
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("trusted private hosts", () => {
+  const current = {
+    ...existingAiConfig,
+    webToolsConfig: { enabled: true, trustedPrivateHosts: ["nas.home.arpa"] },
+  };
+  async function save(role: string, webToolsConfig: unknown, stored: unknown = current) {
+    const onSave = vi.fn();
+    const response = await routeApp(
+      routeDatabase(onSave, stored),
+      savingBotPool(),
+      undefined,
+      role,
+    ).request("/api/bots/bot-1/ai-config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...requestBody(), webToolsConfig }),
+    });
+    return { status: response.status, saved: onSave.mock.calls[0]?.[0] };
+  }
+
+  it("lets only owners and admins change the list", async () => {
+    const webToolsConfig = { enabled: true, trustedPrivateHosts: ["nas.home.arpa", "service"] };
+    for (const stored of [current, existingAiConfig]) {
+      const denied = await save("editor", webToolsConfig, stored);
+      expect(denied).toEqual({ status: 403, saved: undefined });
+    }
+    expect((await save("editor", { enabled: true })).status).toBe(403);
+    for (const role of ["owner", "admin"]) {
+      const allowed = await save(role, webToolsConfig);
+      expect(allowed.status).toBe(200);
+      expect(allowed.saved.webToolsConfig.trustedPrivateHosts).toEqual([
+        "nas.home.arpa",
+        "service",
+      ]);
+    }
+  });
+
+  it("still lets an editor save other settings with the list unchanged", async () => {
+    const unchanged = { enabled: false, trustedPrivateHosts: ["nas.home.arpa"] };
+    const saved = await save("editor", unchanged);
+    expect(saved.status).toBe(200);
+    expect(saved.saved.webToolsConfig).toMatchObject(unchanged);
+    const emptyList = { enabled: true, trustedPrivateHosts: [] };
+    expect((await save("editor", emptyList, existingAiConfig)).status).toBe(200);
   });
 });

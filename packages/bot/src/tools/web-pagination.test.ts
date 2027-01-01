@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWebTools } from "./web.js";
 
+vi.mock("node:dns/promises", () => ({
+  lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
+}));
+vi.mock("@cos-tool-bot/shared/outbound-http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@cos-tool-bot/shared/outbound-http")>()),
+  fetchOutbound: (url: string, init: RequestInit) => fetch(url, init),
+}));
+
 describe("fetch_webpage pagination and plain-text support (#29)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -8,13 +16,13 @@ describe("fetch_webpage pagination and plain-text support (#29)", () => {
 
   it("paginates long HTML articles and reuses turn-local cache without refetching", async () => {
     const paragraph = "Hello long article content. ".repeat(400); // ~11,200 chars
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
-      text: async () =>
-        `<html><head><title>Long Blog</title></head><body><article>${paragraph}</article></body></html>`,
-    }));
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          `<html><head><title>Long Blog</title></head><body><article>${paragraph}</article></body></html>`,
+          { headers: { "content-type": "text/html; charset=utf-8" } },
+        ),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const tools = createWebTools({ config: { enabled: true } as never });
@@ -49,12 +57,10 @@ describe("fetch_webpage pagination and plain-text support (#29)", () => {
     const md = "# Guide\n\nUse `<tag>` and `offset` safely.\n";
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => ({
-        ok: true,
-        status: 200,
-        headers: new Headers({ "content-type": "text/markdown; charset=utf-8" }),
-        text: async () => md,
-      })),
+      vi.fn(
+        async () =>
+          new Response(md, { headers: { "content-type": "text/markdown; charset=utf-8" } }),
+      ),
     );
 
     const tools = createWebTools({ config: { enabled: true } as never });

@@ -13,6 +13,7 @@ export function WebToolsSection({
   searchApiKey,
   imageApiKey,
   rendererApiKey,
+  canManageTrustedHosts,
   onSearchApiKeyChange,
   onImageApiKeyChange,
   onRendererApiKeyChange,
@@ -22,6 +23,7 @@ export function WebToolsSection({
   searchApiKey: string;
   imageApiKey: string;
   rendererApiKey: string;
+  canManageTrustedHosts: boolean;
   onSearchApiKeyChange: (apiKey: string) => void;
   onImageApiKeyChange: (apiKey: string) => void;
   onRendererApiKeyChange: (apiKey: string) => void;
@@ -52,7 +54,7 @@ export function WebToolsSection({
           </label>
           <Textarea
             id="trusted-private-hosts"
-            disabled={!config.enabled}
+            disabled={!config.enabled || !canManageTrustedHosts}
             rows={3}
             value={config.trustedPrivateHosts?.join("\n") ?? ""}
             onChange={(event) =>
@@ -65,7 +67,10 @@ export function WebToolsSection({
             }
             placeholder={t("webTools.trustedPrivateHostsPlaceholder")}
           />
-          <p className="text-muted-foreground text-xs">{t("webTools.trustedPrivateHostsHelp")}</p>
+          <p className="text-muted-foreground text-xs">
+            {t("webTools.trustedPrivateHostsHelp")}
+            {!canManageTrustedHosts && ` ${t("webTools.trustedPrivateHostsReadOnly")}`}
+          </p>
         </div>
 
         {/* Search */}

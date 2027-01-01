@@ -3,7 +3,7 @@ import { lookup } from "node:dns/promises";
 import { request } from "node:https";
 import type { IncomingMessage } from "node:http";
 import { CookieJar } from "tough-cookie";
-import { isPublicMediaAddress } from "../../media/http.js";
+import { isPublicAddress } from "@cos-tool-bot/shared/outbound-http";
 
 export class LoginProviderError extends Error {
   constructor(readonly code: "unavailable" | "invalid_response" | "cancelled" | "rate_limited") {
@@ -91,7 +91,7 @@ async function pinnedRequest(
   signal: AbortSignal,
 ): Promise<IncomingMessage> {
   const addresses = await abortable(lookup(url.hostname, { all: true, verbatim: true }), signal);
-  if (!addresses.length || addresses.some(({ address }) => !isPublicMediaAddress(address)))
+  if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address)))
     throw new LoginProviderError("unavailable");
   const address = addresses[0]!;
   signal.throwIfAborted();

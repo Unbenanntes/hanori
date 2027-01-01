@@ -1,8 +1,4 @@
-import { abortable } from "../utils/abortable.js";
-import { isIP } from "node:net";
-import { lookup } from "node:dns/promises";
-import type { IncomingMessage } from "node:http";
-import { request as httpsRequest } from "node:https";
+import { fetchOutbound, readResponsePrefix } from "@cos-tool-bot/shared/outbound-http";
 import type { Database } from "@cos-tool-bot/database";
 import { bots } from "@cos-tool-bot/database";
 import { eq } from "drizzle-orm";
@@ -91,136 +87,38 @@ export class BotConfiguredGeneralImageBackend implements GeneralImageBackend {
 }
 
 async function downloadPublicImage(value: string, signal: AbortSignal) {
-  let url = new URL(value);
-  for (let redirect = 0; redirect <= 3; redirect += 1) {
-    const address = await resolvePublicHttpsUrl(url, signal);
-    const response = await requestPinned(url, address, signal);
-    try {
-      const status = response.statusCode ?? 500;
-      if (status >= 300 && status < 400) {
-        const location = response.headers.location;
-        if (!location) throw new Error("General image redirect is invalid");
-        url = new URL(location, url);
-        continue;
-      }
-      if (status < 200 || status >= 300) {
-        throw new Error(`General image download failed with HTTP ${status}`);
-      }
-      const mimeType = response.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
-      if (!mimeType || !ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
-        throw new Error("General image artifact is not a supported image");
-      }
-      const contentLength = response.headers["content-length"];
-      if (contentLength !== undefined) {
-        const declaredLength = Number(contentLength);
-        if (!Number.isSafeInteger(declaredLength) || declaredLength < 0) {
-          throw new Error("General image artifact has an invalid content length");
-        }
-        if (declaredLength > MAX_IMAGE_BYTES) {
-          throw new Error("General image artifact is too large");
-        }
-      }
-      const bytes = await readBoundedResponse(response, MAX_IMAGE_BYTES);
-      if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) {
-        throw new Error("General image artifact has an invalid size");
-      }
-      if (detectMime(bytes) !== mimeType) {
-        throw new Error("General image artifact content does not match its MIME type");
-      }
-      return { bytes, mimeType, source: "resource_link" as const };
-    } finally {
-      response.destroy();
+  const response = await fetchOutbound(value, { signal, httpsOnly: true, maxRedirects: 3 });
+  try {
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error("General image redirect is invalid");
     }
-  }
-  throw new Error("General image redirected too many times");
-}
-
-async function resolvePublicHttpsUrl(url: URL, signal: AbortSignal): Promise<string> {
-  signal.throwIfAborted();
-  if (url.protocol !== "https:" || url.username || url.password) {
-    throw new Error("General image artifact URL is not allowed");
-  }
-  const addresses = await abortable(lookup(url.hostname, { all: true, verbatim: true }), signal);
-  signal.throwIfAborted();
-  if (addresses.length === 0 || addresses.some(({ address }) => isPrivateAddress(address))) {
-    throw new Error("General image artifact URL resolves to a private address");
-  }
-  return addresses[0]!.address;
-}
-
-function requestPinned(url: URL, address: string, signal: AbortSignal): Promise<IncomingMessage> {
-  return new Promise((resolve, reject) => {
-    const request = httpsRequest(
-      {
-        protocol: "https:",
-        hostname: address,
-        port: url.port || 443,
-        path: `${url.pathname}${url.search}`,
-        method: "GET",
-        headers: { Host: url.host },
-        servername: isIP(url.hostname) === 0 ? url.hostname : undefined,
-        signal,
-      },
-      resolve,
-    );
-    request.once("error", reject);
-    request.end();
-  });
-}
-
-async function readBoundedResponse(response: IncomingMessage, maxBytes: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const value of response) {
-    const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array);
-    total += chunk.byteLength;
-    if (total > maxBytes) {
-      response.destroy(new Error("General image artifact is too large"));
-      throw new Error("General image artifact is too large");
+    if (!response.ok) {
+      throw new Error(`General image download failed with HTTP ${response.status}`);
     }
-    chunks.push(chunk);
+    const mimeType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+    if (!mimeType || !ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
+      throw new Error("General image artifact is not a supported image");
+    }
+    const contentLength = response.headers.get("content-length");
+    if (contentLength !== null) {
+      const declaredLength = Number(contentLength);
+      if (!Number.isSafeInteger(declaredLength) || declaredLength < 0) {
+        throw new Error("General image artifact has an invalid content length");
+      }
+      if (declaredLength > MAX_IMAGE_BYTES) {
+        throw new Error("General image artifact is too large");
+      }
+    }
+    const { bytes, truncated } = await readResponsePrefix(response, MAX_IMAGE_BYTES);
+    if (truncated) throw new Error("General image artifact is too large");
+    if (bytes.byteLength === 0) throw new Error("General image artifact has an invalid size");
+    if (detectMime(bytes) !== mimeType) {
+      throw new Error("General image artifact content does not match its MIME type");
+    }
+    return { bytes, mimeType, source: "resource_link" as const };
+  } finally {
+    await response.body?.cancel();
   }
-  return Buffer.concat(chunks, total);
-}
-
-function isPrivateAddress(address: string): boolean {
-  if (isIP(address) === 4) {
-    const [a = 0, b = 0] = address.split(".").map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      a >= 224
-    );
-  }
-  const normalized = address.toLowerCase();
-  const dottedMapped = normalized.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/)?.[1];
-  const hexMapped = normalized.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  const mapped =
-    dottedMapped ??
-    (hexMapped
-      ? [
-          Number.parseInt(hexMapped[1]!, 16) >> 8,
-          Number.parseInt(hexMapped[1]!, 16) & 0xff,
-          Number.parseInt(hexMapped[2]!, 16) >> 8,
-          Number.parseInt(hexMapped[2]!, 16) & 0xff,
-        ].join(".")
-      : undefined);
-  if (mapped) return isPrivateAddress(mapped);
-  return (
-    normalized === "::" ||
-    normalized === "::1" ||
-    normalized.startsWith("fc") ||
-    normalized.startsWith("fd") ||
-    normalized.startsWith("fe8") ||
-    normalized.startsWith("fe9") ||
-    normalized.startsWith("fea") ||
-    normalized.startsWith("feb") ||
-    normalized.startsWith("ff")
-  );
 }
 
 function detectMime(bytes: Buffer): string | undefined {

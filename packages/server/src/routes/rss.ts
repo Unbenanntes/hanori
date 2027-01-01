@@ -1,4 +1,5 @@
 import { zValidator } from "@hono/zod-validator";
+import { OutboundRequestError } from "@cos-tool-bot/shared/outbound-http";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { RssFeedService } from "../services/rss-feed-service.js";
@@ -102,13 +103,18 @@ export function rssRoutes(rssFeedService: RssFeedService) {
         const { botId, id } = c.req.valid("param");
         if (!(await requireCollection(botId, id))) return c.json(notFound, 404);
         const body = c.req.valid("json");
-        const data = await rssFeedService.addFeed(
-          id,
-          body.feedUrl,
-          body.title,
-          body.maxDigestItems,
-        );
-        return c.json({ ok: true as const, data });
+        try {
+          const data = await rssFeedService.addFeed(
+            id,
+            body.feedUrl,
+            body.title,
+            body.maxDigestItems,
+          );
+          return c.json({ ok: true as const, data });
+        } catch (error) {
+          if (!(error instanceof OutboundRequestError)) throw error;
+          return c.json({ ok: false as const, error: error.message }, 400);
+        }
       },
     )
     .patch(

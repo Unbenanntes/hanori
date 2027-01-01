@@ -313,6 +313,8 @@ export const bots = {
     settings: "Settings",
     addFeed: "Add Feed",
     addFeedFailed: "Failed to add feed",
+    feedAddressRejected:
+      "This address is not allowed. For a self-hosted feed source, add its host to the trusted private-network hosts in Web Tools.",
     removeFeedFailed: "Failed to remove feed",
     feedCount_one: "{{count}} Feed",
     feedCount_other: "{{count}} Feeds",

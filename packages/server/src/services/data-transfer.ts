@@ -79,6 +79,13 @@ function sanitizeAiConfig(config: Record<string, unknown>): Record<string, unkno
   return rest;
 }
 
+/** Only members who may configure private network access can import it. */
+function removeTrustedPrivateHosts(aiConfig: unknown): void {
+  const webToolsConfig = (aiConfig as { webToolsConfig?: unknown } | null)?.webToolsConfig;
+  if (webToolsConfig && typeof webToolsConfig === "object")
+    delete (webToolsConfig as Record<string, unknown>).trustedPrivateHosts;
+}
+
 /** Fields to strip from exported rows (e.g. large vector data) */
 const STRIP_FIELDS = new Set(["embedding"]);
 
@@ -351,7 +358,10 @@ export class DataTransferService {
     } as ExportPayload;
   }
 
-  async importData(payload: ExportPayload): Promise<ImportResult> {
+  async importData(
+    payload: ExportPayload,
+    { keepTrustedPrivateHosts = false } = {},
+  ): Promise<ImportResult> {
     // Basic validation
     if (!payload.manifest || payload.manifest.version !== 1) {
       throw new Error("Invalid export format: unsupported version");
@@ -411,6 +421,7 @@ export class DataTransferService {
           !Array.isArray(botData.aiConfig)
             ? sanitizeAiConfig(botData.aiConfig as Record<string, unknown>)
             : botData.aiConfig;
+        if (!keepTrustedPrivateHosts) removeTrustedPrivateHosts(importedAiConfig);
 
         // Insert new bot with placeholder token
         const placeholderToken = encrypt("__IMPORT_PLACEHOLDER__", this.encryptionKey);

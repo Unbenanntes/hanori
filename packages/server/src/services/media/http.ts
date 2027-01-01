@@ -1,10 +1,14 @@
 import { abortable } from "../../utils/abortable.js";
-import { lookup } from "node:dns/promises";
+import {
+  isPublicAddress,
+  OutboundRequestError,
+  requestPinned,
+  resolvePublicAddresses,
+} from "@cos-tool-bot/shared/outbound-http";
 import { createHash } from "node:crypto";
 import { open, unlink, type FileHandle } from "node:fs/promises";
-import { request as httpRequest, validateHeaderValue, type IncomingMessage } from "node:http";
-import { request as httpsRequest } from "node:https";
-import { BlockList, isIP } from "node:net";
+import { validateHeaderValue, type IncomingMessage } from "node:http";
+import { isIP } from "node:net";
 import { isAbsolute } from "node:path";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 
@@ -51,44 +55,6 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 const HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const UNSAFE_URL_CHARACTERS = /[\s\\]/u;
-const specialAddresses = new BlockList();
-specialAddresses.addAddress("168.63.129.16", "ipv4");
-for (const [address, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.88.99.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
-] as const)
-  specialAddresses.addSubnet(address, prefix, "ipv4");
-// Public media hosts do not need special-use or transition IPv6 address space.
-for (const [address, prefix] of [
-  ["2001::", 23],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["3fff::", 20],
-] as const)
-  specialAddresses.addSubnet(address, prefix, "ipv6");
-const globalV6 = new BlockList();
-globalV6.addSubnet("2000::", 3, "ipv6");
-
-/** Fail closed for nonpublic, mapped, transition and reserved addresses (IANA registries). */
-export function isPublicMediaAddress(address: string): boolean {
-  const family = isIP(address);
-  if (family === 4) return !specialAddresses.check(address, "ipv4");
-  if (family !== 6 || address.includes("%")) return false;
-  return globalV6.check(address, "ipv6") && !specialAddresses.check(address, "ipv6");
-}
 
 function allowedUrl(value: string, hosts: ReadonlySet<string>, base?: URL): URL {
   try {
@@ -121,48 +87,11 @@ function boundedInteger(value: number, min: number, max: number): number {
 }
 
 async function resolveAddress(url: URL, signal: AbortSignal) {
-  const addresses = await abortable(
-    lookup(url.hostname.replace(/^\[|\]$/g, ""), { all: true, verbatim: true }),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!addresses.length || addresses.some(({ address }) => !isPublicMediaAddress(address)))
-    throw new MediaHttpError("forbidden");
-  return addresses[0]!;
-}
-
-function requestPinned(
-  url: URL,
-  address: { address: string; family: number },
-  headers: Record<string, string>,
-  signal: AbortSignal,
-  method = "GET",
-  body?: Buffer,
-): Promise<IncomingMessage> {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const request = (url.protocol === "http:" ? httpRequest : httpsRequest)(
-      {
-        hostname: url.hostname,
-        servername: url.hostname,
-        port: url.port || (url.protocol === "http:" ? 80 : 443),
-        path: `${url.pathname}${url.search}`,
-        method,
-        agent: false,
-        maxHeaderSize: 16_384,
-        headers,
-        signal,
-        // Keep TLS/Host bound to the original hostname, but prevent a second DNS lookup.
-        lookup: (_hostname, options, callback) => {
-          if (typeof options === "object" && options.all) callback(null, [address]);
-          else callback(null, address.address, address.family);
-        },
-      },
-      resolve,
-    );
-    request.once("error", reject);
-    request.end(body);
-  });
+  try {
+    return (await resolvePublicAddresses(url.hostname, signal)).slice(0, 1);
+  } catch (error) {
+    throw error instanceof OutboundRequestError ? new MediaHttpError("forbidden") : error;
+  }
 }
 
 function credentialHeaders(policy: MediaDocumentPolicy, initial: URL): Record<string, string> {
@@ -265,19 +194,17 @@ async function withResponse<T>(
     for (let redirects = 0; redirects <= maxRedirects; redirects++) {
       signal.throwIfAborted();
       const address = await resolveAddress(url, signal);
-      const response = await requestPinned(
-        url,
-        address,
-        {
+      const response = await requestPinned(url, address, {
+        headers: {
           "User-Agent": "Hanori-Media/1",
           "Accept-Encoding": "identity",
           ...sensitive,
           ...options.headers,
         },
         signal,
-        options.method,
-        options.body,
-      );
+        method: options.method,
+        body: options.body,
+      });
       try {
         signal.throwIfAborted();
         const status = response.statusCode ?? 0;
@@ -327,7 +254,7 @@ export function publicMediaUrl(input: string): URL {
       !["https:", "http:"].includes(url.protocol) ||
       url.username ||
       url.password ||
-      (isIP(host) ? !isPublicMediaAddress(host) : !HOST.test(host)) ||
+      (isIP(host) ? !isPublicAddress(host) : !HOST.test(host)) ||
       host === "metadata.google.internal"
     )
       throw new Error();
@@ -400,18 +327,16 @@ export async function readExtractorResponse(
   let response: IncomingMessage | undefined;
   try {
     const address = await resolveAddress(url, combined);
-    response = await requestPinned(
-      url,
-      address,
-      {
+    response = await requestPinned(url, address, {
+      headers: {
         ...headers,
         "accept-encoding": "identity",
         ...(body ? { "content-length": String(body.length) } : {}),
       },
-      combined,
-      String(method),
+      signal: combined,
+      method: String(method),
       body,
-    );
+    });
     const encoding = response.headers["content-encoding"]?.toLowerCase();
     if (encoding && !["identity", "gzip", "deflate", "br"].includes(encoding))
       throw new MediaHttpError("invalid_content");
@@ -690,16 +615,14 @@ export async function fetchPublicImage(
     for (let redirects = 0; redirects <= maxRedirects; redirects++) {
       signal.throwIfAborted();
       const address = await resolveAddress(url, signal);
-      const response = await requestPinned(
-        url,
-        address,
-        {
+      const response = await requestPinned(url, address, {
+        headers: {
           "User-Agent": "Hanori-Media/1",
           Accept: "image/*,*/*;q=0.8",
           "Accept-Encoding": "identity",
         },
         signal,
-      );
+      });
       try {
         signal.throwIfAborted();
         const status = response.statusCode ?? 0;

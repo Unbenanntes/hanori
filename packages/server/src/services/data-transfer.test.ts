@@ -93,6 +93,19 @@ describe("DataTransferService credential sanitization", () => {
     expect(target.inserts[0]?.rows[0]?.aiConfig).toEqual(expected);
   });
 
+  it("imports trusted private hosts only when the importer may configure them", async () => {
+    const webToolsConfig = { enabled: true, trustedPrivateHosts: ["nas.home.arpa"] };
+    const payload = exportPayload([{ id: "old", name: "Bot", aiConfig: { webToolsConfig } }], {});
+    for (const [options, expected] of [
+      [undefined, { enabled: true }],
+      [{ keepTrustedPrivateHosts: true }, webToolsConfig],
+    ] as const) {
+      const target = createImportDb();
+      await new DataTransferService(target.db, "a".repeat(64)).importData(payload, options);
+      expect(target.inserts[0]!.rows[0]!.aiConfig).toEqual({ webToolsConfig: expected });
+    }
+  });
+
   it("rejects retired bot backups before opening a transaction", async () => {
     const transaction = vi.fn();
     const service = new DataTransferService({ transaction } as unknown as Database, "a".repeat(64));

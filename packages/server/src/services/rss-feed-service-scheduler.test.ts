@@ -1,9 +1,11 @@
-import Parser from "rss-parser";
 import type { Database } from "@cos-tool-bot/database";
 import { rssCollections } from "@cos-tool-bot/database";
 import type { Logger } from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fetchRssFeed } from "./rss-feed-fetch.js";
 import { RssFeedService } from "./rss-feed-service.js";
+
+vi.mock("./rss-feed-fetch.js", () => ({ fetchRssFeed: vi.fn() }));
 
 function fixture() {
   const query = vi.fn().mockResolvedValue([]);
@@ -161,11 +163,11 @@ it("waits for a scheduled candidate query and skips new digests after close", as
 
 it("waits for an admitted feed title fetch and insertion during close", async () => {
   let finish!: (feed: { title: string; items: [] }) => void;
-  const parse = vi.spyOn(Parser.prototype, "parseURL").mockImplementation(
-    () =>
+  const parse = vi.mocked(fetchRssFeed).mockImplementation(
+    (() =>
       new Promise((resolve) => {
         finish = resolve;
-      }),
+      })) as never,
   );
   const insert = vi.fn(async () => [
     {
@@ -178,11 +180,15 @@ it("waits for an admitted feed title fetch and insertion during close", async ()
       createdAt: new Date(),
     },
   ]);
-  const db = { insert: () => ({ values: () => ({ returning: insert }) }) } as unknown as Database;
+  const trustedHosts = { where: () => ({ limit: async () => [] }) };
+  const db = {
+    select: () => ({ from: () => ({ innerJoin: () => trustedHosts }) }),
+    insert: () => ({ values: () => ({ returning: insert }) }),
+  } as unknown as Database;
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const service = new RssFeedService(db, logger as unknown as Logger);
   const added = service.addFeed(7, "https://example.com/feed");
-  expect(parse).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(parse).toHaveBeenCalledOnce());
   let closed = false;
   const close = service.close().then(() => {
     closed = true;

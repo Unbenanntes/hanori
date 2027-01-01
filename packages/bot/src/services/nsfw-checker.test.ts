@@ -1,8 +1,30 @@
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { NsfwChecker } from "./nsfw-checker.js";
 
-afterEach(() => vi.unstubAllGlobals());
+const { lookup, request } = vi.hoisted(() => ({ lookup: vi.fn(), request: vi.fn() }));
+vi.mock("node:dns/promises", () => ({ lookup }));
+vi.mock("node:https", () => ({ request }));
+
+function serveImage(status: number, headers: Record<string, string>, body?: Buffer) {
+  lookup.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+  request.mockImplementation((_options, callback) =>
+    Object.assign(new EventEmitter(), {
+      end: () => {
+        const response = Object.assign(new PassThrough(), { statusCode: status, headers });
+        response.end(body);
+        queueMicrotask(() => callback(response));
+      },
+    }),
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
 
 describe("NsfwChecker", () => {
   it("persists real scores and reuses successful classification for the same bytes", async () => {
@@ -65,59 +87,55 @@ describe("NsfwChecker", () => {
   });
 
   it("blocks a redirect to a metadata endpoint before fetching it", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(null, {
-        status: 302,
-        headers: { location: "http://169.254.169.254/latest/meta-data" },
-      }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
+    serveImage(302, { location: "http://169.254.169.254/latest/meta-data" });
     const result = await new NsfwChecker({ apiUrl: "http://nsfw.test" }).checkImageUrl(
       "https://image.test/image.jpg",
     );
     expect(result).toMatchObject({ status: "failed", scores: null, isNsfw: true });
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("does not connect to an image host that resolves to a private address", async () => {
+    serveImage(200, { "content-type": "image/jpeg" });
+    lookup.mockResolvedValue([{ address: "10.1.2.3", family: 4 }]);
+    const checker = new NsfwChecker({ apiUrl: "http://nsfw.test" });
+    await expect(checker.readImageUrl("https://image.test/image.jpg")).rejects.toThrow(
+      "not allowed",
+    );
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("covers an image when the classifier fails without inventing a safe score", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(
-          new Response(
-            await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } })
-              .jpeg()
-              .toBuffer(),
-            { headers: { "Content-Type": "image/jpeg" } },
-          ),
-        )
-        .mockResolvedValueOnce(new Response("unavailable", { status: 503 })),
+    serveImage(
+      200,
+      { "content-type": "image/jpeg" },
+      await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } })
+        .jpeg()
+        .toBuffer(),
     );
+    const classifier = vi.fn().mockResolvedValue(new Response("unavailable", { status: 503 }));
+    vi.stubGlobal("fetch", classifier);
     const result = await new NsfwChecker({ apiUrl: "http://nsfw.test" }).checkImageUrl(
       "https://image.test/image.jpg",
     );
     expect(result).toMatchObject({ isNsfw: true, status: "failed", scores: null });
+    expect(classifier).toHaveBeenCalledOnce();
   });
 
   it("rejects an invalid successful classifier response", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(
-          new Response(
-            await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } })
-              .jpeg()
-              .toBuffer(),
-            { headers: { "Content-Type": "image/jpeg" } },
-          ),
-        )
-        .mockResolvedValueOnce(Response.json({})),
+    serveImage(
+      200,
+      { "content-type": "image/jpeg" },
+      await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } })
+        .jpeg()
+        .toBuffer(),
     );
+    const classifier = vi.fn().mockResolvedValue(Response.json({}));
+    vi.stubGlobal("fetch", classifier);
     const result = await new NsfwChecker({ apiUrl: "http://nsfw.test" }).checkImageUrl(
       "https://image.test/image.jpg",
     );
     expect(result).toMatchObject({ isNsfw: true, status: "failed", scores: null });
+    expect(classifier).toHaveBeenCalledOnce();
   });
 });

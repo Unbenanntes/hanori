@@ -936,7 +936,9 @@ export const aiSettings = {
     enable: "启用联网工具",
     trustedPrivateHosts: "可信内网主机",
     trustedPrivateHostsPlaceholder: "localhost\n192.168.1.20\n*.home.arpa",
-    trustedPrivateHostsHelp: "每行一个主机名或 IP；支持 *.example.local。云元数据地址始终禁止。",
+    trustedPrivateHostsHelp:
+      "每行一个主机名或 IP；支持 *.example.local。对网页工具和 RSS 生效。云元数据地址始终禁止。",
+    trustedPrivateHostsReadOnly: "只有所有者和管理员可以修改。",
     search: {
       title: "联网搜索",
       providerAria: "搜索服务商",

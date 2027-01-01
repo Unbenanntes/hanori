@@ -1000,7 +1000,8 @@ export const aiSettings = {
     trustedPrivateHosts: "Trusted private-network hosts",
     trustedPrivateHostsPlaceholder: "localhost\n192.168.1.20\n*.home.arpa",
     trustedPrivateHostsHelp:
-      "One hostname or IP per line; *.example.local is supported. Cloud metadata stays blocked.",
+      "One hostname or IP per line; *.example.local is supported. Applies to web page tools and RSS. Cloud metadata stays blocked.",
+    trustedPrivateHostsReadOnly: "Only owners and admins can change this list.",
     search: {
       title: "Web Search",
       providerAria: "Search provider",
