@@ -4,6 +4,7 @@ import { authClient } from "@/lib/auth-client";
 import { twoFactorErrorMessage } from "@/lib/two-factor";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link, useLocation } from "react-router";
 
 /** Second sign-in step, shown after the password of an account with two-factor authentication. */
 export function TwoFactorChallenge({
@@ -14,6 +15,7 @@ export function TwoFactorChallenge({
   onCancel: () => void;
 }) {
   const { t } = useTranslation("auth");
+  const location = useLocation();
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -77,9 +79,11 @@ export function TwoFactorChallenge({
       <Button type="submit" disabled={pending} aria-busy={pending}>
         {pending ? t("twoFactor.verifying") : t("twoFactor.verify")}
       </Button>
+      {/* Password managers submit by clicking the button they find most likely, and "Back to sign-in"
+          wins over "Verify". They skip links and reset buttons, which leaves only the submit button. */}
       <div className="flex flex-wrap justify-between gap-2">
         <Button
-          type="button"
+          type="reset"
           variant="ghost"
           size="sm"
           disabled={pending}
@@ -91,9 +95,14 @@ export function TwoFactorChallenge({
         >
           {useBackupCode ? t("twoFactor.useAuthenticator") : t("twoFactor.useBackupCode")}
         </Button>
-        <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={onCancel}>
+        <Link
+          to={location}
+          replace
+          className="hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring inline-flex min-h-11 items-center rounded-lg px-3.5 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none"
+          onClick={onCancel}
+        >
           {t("twoFactor.back")}
-        </Button>
+        </Link>
       </div>
     </form>
   );

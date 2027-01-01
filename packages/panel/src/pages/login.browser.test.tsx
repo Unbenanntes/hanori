@@ -151,7 +151,7 @@ test("asks for the second factor before it enters the workspace", async () => {
 
 test("accepts a backup code and can return to the password step", async () => {
   await signInWithTwoFactor();
-  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await page.getByRole("link", { name: "Back to sign-in" }).click();
   await expect.element(page.getByLabelText("Email")).toHaveValue("owner@example.com");
   await expect.element(page.getByLabelText("Password")).toHaveValue("");
 
@@ -173,10 +173,33 @@ test("gives password managers stable fields in both steps", async () => {
   await expect.element(code).toHaveAttribute("autocomplete", "one-time-code");
   await expect.element(page.getByRole("button", { name: "Verify" })).toBeEnabled();
 
-  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await page.getByRole("link", { name: "Back to sign-in" }).click();
   await expect.element(page.getByLabelText("Email")).toHaveAttribute("name", "email");
   await expect.element(page.getByLabelText("Email")).toHaveAttribute("autocomplete", "username");
   await expect.element(page.getByLabelText("Password")).toHaveAttribute("name", "password");
+});
+
+test("leaves Verify as the only button a password manager can press by itself", async () => {
+  await signInWithTwoFactor();
+  const pressable = () =>
+    [...document.querySelectorAll("form button:not([type=reset]), form [role=button]")].map(
+      (element) => element.textContent,
+    );
+  expect(pressable()).toEqual(["Verify"]);
+  await page.getByRole("button", { name: "Use a backup code" }).click();
+  await expect.element(page.getByLabelText("Backup code")).toHaveFocus();
+  expect(pressable()).toEqual(["Verify"]);
+});
+
+test("lines the sign-in card up with the artwork on wide screens", async () => {
+  await page.viewport(1280, 900);
+  try {
+    await signInWithTwoFactor();
+    const top = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().top;
+    expect(Math.abs(top(".login-card") - top(".login-scene"))).toBeLessThan(1);
+  } finally {
+    await page.viewport(1024, 768);
+  }
 });
 
 test("offers Google sign-in only when the server has it turned on", async () => {
