@@ -1,7 +1,7 @@
 @import "tailwindcss";
+@import "./theme-dark.css";
 
-/* The panel is intentionally light-only today. Keep dark utilities opt-in so an
-   OS-level dark preference cannot partially recolor otherwise light surfaces. */
+/* lib/theme.ts sets the class from the user's choice. The Mini App follows Telegram instead. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Charts and Monaco read these tokens at runtime. */
@@ -22,6 +22,7 @@
   --color-primary-foreground: #ffffff;
   --color-destructive: #b34556;
   --color-destructive-hover: #9b3546;
+  --color-destructive-foreground: #ffffff;
   --color-accent: #fbe7ef;
   --color-accent-foreground: #96355b;
   --color-popover: #ffffff;
@@ -130,7 +131,7 @@ body {
   border-radius: 999px;
   padding: 0.7rem 1.1rem;
   background: var(--color-primary);
-  color: #fff;
+  color: var(--color-primary-foreground);
   cursor: pointer;
   font-weight: 700;
 }

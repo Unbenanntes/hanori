@@ -422,7 +422,7 @@ export function LogsListPage() {
                   closeBotPicker();
                 }
               }}
-              className="focus-visible:border-primary focus-visible:ring-ring/20 border-input placeholder:text-muted-foreground h-10 w-full rounded-lg border bg-white pr-3 pl-9 text-sm shadow-sm outline-none focus-visible:ring-2"
+              className="focus-visible:border-primary focus-visible:ring-ring/20 border-input placeholder:text-muted-foreground bg-card h-10 w-full rounded-lg border pr-3 pl-9 text-sm shadow-sm outline-none focus-visible:ring-2"
               placeholder={t("logs.searchBots")}
               aria-label={t("logs.searchBots")}
               role="combobox"

@@ -225,7 +225,7 @@ export function BotListPage() {
           {[0, 1, 2].map((item) => (
             <div
               key={item}
-              className="to-muted h-40 animate-pulse rounded-xl border bg-gradient-to-br from-white"
+              className="to-muted from-card h-40 animate-pulse rounded-xl border bg-gradient-to-br"
             />
           ))}
         </div>

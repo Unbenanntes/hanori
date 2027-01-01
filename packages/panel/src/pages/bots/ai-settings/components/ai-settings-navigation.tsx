@@ -39,7 +39,7 @@ export function AiSettingsNavigation({
           id="ai-settings-section"
           value={activeId}
           onValueChange={(value) => onChange(value as AiSettingsSectionId)}
-          className="border-input h-10 w-full rounded-lg border bg-white px-3 text-sm font-medium"
+          className="border-input bg-card h-10 w-full rounded-lg border px-3 text-sm font-medium"
           ariaLabel={t("navigation.settingsSection")}
           options={items.map((item) => ({ value: item.id, label: item.label }))}
         />

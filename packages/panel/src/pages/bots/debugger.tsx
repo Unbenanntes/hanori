@@ -376,7 +376,7 @@ export function BotDebuggerPage() {
             id={`debugger-tab-${tab}`}
             aria-controls={`debugger-panel-${tab}`}
             aria-selected={activeTab === tab}
-            className="focus-visible:ring-ring aria-selected:text-foreground rounded-md px-3 py-2 text-sm font-medium transition-[background-color,color,box-shadow] focus-visible:ring-2 focus-visible:outline-none aria-selected:bg-white aria-selected:shadow-sm"
+            className="focus-visible:ring-ring aria-selected:text-foreground aria-selected:bg-card dark:aria-selected:bg-muted rounded-md px-3 py-2 text-sm font-medium transition-[background-color,color,box-shadow] focus-visible:ring-2 focus-visible:outline-none aria-selected:shadow-sm"
             onClick={() => {
               const next = new URLSearchParams(searchParams);
               if (tab === "runs") next.delete("tab");
@@ -677,9 +677,9 @@ export function BotDebuggerPage() {
                   {sortedEvents.map((event) => (
                     <div key={event.id} className="relative pl-7">
                       <span
-                        className={`absolute top-1.5 left-0 size-3.5 rounded-full border-2 border-white ${event.level === "error" ? "bg-destructive" : "bg-primary"}`}
+                        className={`border-card absolute top-1.5 left-0 size-3.5 rounded-full border-2 ${event.level === "error" ? "bg-destructive" : "bg-primary"}`}
                       />
-                      <div className="rounded-lg border bg-white p-3">
+                      <div className="bg-card rounded-lg border p-3">
                         <div className="flex items-center justify-between gap-3">
                           <span className="font-mono text-xs font-semibold">
                             {event.sequence}. {event.kind}

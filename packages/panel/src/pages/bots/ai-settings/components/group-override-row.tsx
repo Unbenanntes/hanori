@@ -42,7 +42,7 @@ export function GroupOverrideRow({
   const { t } = useTranslation("aiSettings");
 
   return (
-    <div className="overflow-hidden rounded-xl border bg-white">
+    <div className="bg-card overflow-hidden rounded-xl border">
       <div className="flex min-h-14 flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3 self-stretch sm:self-auto">
           <button
@@ -100,7 +100,7 @@ export function GroupOverrideRow({
 
       {expanded && (
         <div className="bg-background/50 space-y-5 border-t px-4 py-4">
-          <div className="space-y-3 rounded-lg border bg-white p-3">
+          <div className="bg-card space-y-3 rounded-lg border p-3">
             <p className="text-sm font-medium">{t("engagement.title")}</p>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox
@@ -125,7 +125,7 @@ export function GroupOverrideRow({
               onChange={(value) => onUpdate({ engagement: value })}
             />
           </div>
-          <div className="space-y-3 rounded-lg border bg-white p-3">
+          <div className="bg-card space-y-3 rounded-lg border p-3">
             <p className="text-sm font-medium">{t("recovery.title")}</p>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox

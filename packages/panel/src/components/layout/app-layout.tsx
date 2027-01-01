@@ -1,5 +1,6 @@
 import { sidebarCollapsedAtom, sidebarOpenAtom } from "@/atoms/sidebar";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { ThemeSwitcher } from "@/components/theme-switcher";
 import { HanoriMark } from "@/components/hanori-mark";
 import { usePanelRole } from "@/hooks/use-can-manage-bot";
 import { authClient } from "@/lib/auth-client";
@@ -285,7 +286,7 @@ function SearchField({
         onChange={(event) => setQuery(event.target.value)}
         placeholder={placeholder}
         aria-label={label}
-        className="border-input focus:border-primary focus:ring-accent placeholder:text-muted-foreground h-10 w-full appearance-none rounded-lg border bg-white/70 pr-9 pl-8 text-sm transition-[border-color,background-color,box-shadow] outline-none focus:bg-white focus:ring-2 [&::-webkit-search-cancel-button]:hidden"
+        className="border-input focus:border-primary focus:ring-accent placeholder:text-muted-foreground bg-card/70 focus:bg-card h-10 w-full appearance-none rounded-lg border pr-9 pl-8 text-sm transition-[border-color,background-color,box-shadow] outline-none focus:ring-2 [&::-webkit-search-cancel-button]:hidden"
       />
       {query && (
         <button
@@ -686,12 +687,12 @@ function AppLayoutContent() {
     <div className="hanori-app-shell flex h-dvh flex-col md:flex-row">
       <a
         href="#main-content"
-        className="bg-primary sr-only z-[60] rounded-lg px-4 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
+        className="bg-primary text-primary-foreground sr-only z-[60] rounded-lg px-4 py-2 text-sm font-semibold focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
       >
         {t("navigation.skipToContent")}
       </a>
 
-      <header className="border-border z-30 flex min-h-14 items-center gap-3 border-b bg-white/85 px-3 pt-[max(0.25rem,env(safe-area-inset-top))] pb-1 backdrop-blur-xl md:hidden">
+      <header className="border-border bg-card/85 z-30 flex min-h-14 items-center gap-3 border-b px-3 pt-[max(0.25rem,env(safe-area-inset-top))] pb-1 backdrop-blur-xl md:hidden">
         <Button
           ref={mobileMenuButtonRef}
           variant="ghost"
@@ -905,15 +906,15 @@ function AppLayoutContent() {
 
         <div
           ref={accountRef}
-          className="border-border relative shrink-0 border-t bg-white/60 p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+          className="border-border bg-card/60 relative shrink-0 border-t p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
         >
           <button
             ref={accountButtonRef}
             type="button"
             className={cn(
-              "flex min-h-12 w-full items-center gap-2.5 rounded-lg px-2 text-left hover:bg-white focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              "flex min-h-12 w-full items-center gap-2.5 rounded-lg px-2 text-left hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
               showCollapsed && "md:justify-center md:px-0",
-              accountOpen && "bg-white",
+              accountOpen && "bg-card",
             )}
             onClick={() => {
               if (showCollapsed) setCollapsed(false);
@@ -948,7 +949,7 @@ function AppLayoutContent() {
               id="sidebar-account-menu"
               role="group"
               aria-label={t("navigation.accountMenu")}
-              className="border-border absolute right-2.5 bottom-full left-2.5 max-h-[calc(100dvh-8rem)] space-y-1 overflow-y-auto rounded-xl border bg-white p-2 shadow-[0_-10px_32px_rgb(48_39_52/0.12)]"
+              className="border-border bg-card absolute right-2.5 bottom-full left-2.5 max-h-[calc(100dvh-8rem)] space-y-1 overflow-y-auto rounded-xl border p-2 shadow-[0_-10px_32px_rgb(48_39_52/0.12)]"
             >
               <Link
                 to={settingsNavItem.path}
@@ -962,6 +963,7 @@ function AppLayoutContent() {
                 {t(settingsNavItem.labelKey)}
               </Link>
               <LanguageSwitcher className="block px-1 py-1" selectClassName="h-10 w-full" />
+              <ThemeSwitcher className="mx-1 mb-1" />
               {externalNavItems.map((item) => (
                 <a
                   key={item.path}

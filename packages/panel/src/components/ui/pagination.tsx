@@ -50,7 +50,7 @@ export function Pagination({
           disabled={disabled}
           inputMode="numeric"
           autoFocus
-          className="border-input text-muted-foreground focus:ring-ring/20 h-10 w-14 rounded-lg border bg-white text-center text-sm tabular-nums shadow-sm outline-none focus:ring-2"
+          className="border-input text-muted-foreground focus:ring-ring/20 bg-card h-10 w-14 rounded-lg border text-center text-sm tabular-nums shadow-sm outline-none focus:ring-2"
           value={editValue}
           placeholder={String(page)}
           onChange={(e) => setEditValue(e.target.value.replace(/\D/g, ""))}

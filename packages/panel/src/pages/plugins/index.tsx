@@ -31,7 +31,7 @@ import { YtdlpCookiesHelp, YtdlpSetupGuide } from "./ytdlp-setup-guide";
 const fullSha = /^[a-f0-9]{40}$/i;
 const githubRepository = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const selectClass =
-  "border-input h-10 w-full min-w-0 rounded-lg border bg-white px-3 text-base md:text-sm";
+  "border-input h-10 w-full min-w-0 rounded-lg border bg-card px-3 text-base md:text-sm";
 function errorKey(error: unknown) {
   return error instanceof PluginRequestError && error.conflict ? "conflict" : "failed";
 }

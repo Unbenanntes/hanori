@@ -138,7 +138,7 @@ export function BotDashboardPage() {
               <Link
                 key={item.to}
                 to={item.to}
-                className="bot-quick-link group border-border text-foreground hover:border-input hover:text-primary focus-visible:ring-ring flex min-h-11 items-center gap-2.5 rounded-xl border bg-white px-3.5 py-2.5 text-sm font-medium transition-[border-color,color,box-shadow] duration-150 hover:shadow-[var(--shadow-surface-hover)] focus-visible:ring-2 focus-visible:outline-none"
+                className="bot-quick-link group border-border text-foreground hover:border-input hover:text-primary focus-visible:ring-ring bg-card flex min-h-11 items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-[border-color,color,box-shadow] duration-150 hover:shadow-[var(--shadow-surface-hover)] focus-visible:ring-2 focus-visible:outline-none"
               >
                 <Icon
                   aria-hidden="true"

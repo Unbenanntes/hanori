@@ -11,6 +11,7 @@
   --harness-accent-soft: var(--color-accent);
   --harness-link: var(--color-primary);
   --harness-danger: var(--color-destructive);
+  --harness-danger-text: var(--color-destructive-foreground);
   --harness-success: var(--color-success);
   --harness-warning: var(--color-warning);
   --harness-radius: 0.75rem;
@@ -38,6 +39,7 @@
   --harness-accent-soft: color-mix(in srgb, var(--mini-accent) 16%, transparent);
   --harness-link: var(--mini-link);
   --harness-danger: var(--tg-theme-destructive-text-color, #ef6a67);
+  --harness-danger-text: #fff;
   --harness-success: #4dbd88;
   --harness-warning: #f2b84b;
   --harness-radius: 0.85rem;
@@ -125,7 +127,7 @@
 
 .harness-button.is-danger {
   background: var(--harness-danger);
-  color: #fff;
+  color: var(--harness-danger-text);
 }
 
 .harness-button.is-danger-outline {

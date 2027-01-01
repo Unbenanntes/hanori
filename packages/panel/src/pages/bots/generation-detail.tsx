@@ -670,7 +670,7 @@ function CopyButton({
       className={
         compact
           ? undefined
-          : "border-input text-foreground hover:bg-accent hover:text-primary bg-white/75"
+          : "border-input text-foreground hover:bg-accent hover:text-primary bg-card/75"
       }
       onClick={copy}
       disabled={disabled}

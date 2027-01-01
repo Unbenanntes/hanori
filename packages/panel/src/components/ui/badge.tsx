@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import type { HTMLAttributes } from "react";
 
 const variants = {
-  default: "border-input bg-white text-foreground",
+  default: "border-input bg-card text-foreground",
   success: "border-success-border bg-success-soft text-success",
   warning: "border-warning-border bg-warning-soft text-warning",
   destructive: "border-danger-border bg-danger-soft text-destructive",

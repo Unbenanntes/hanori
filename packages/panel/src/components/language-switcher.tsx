@@ -17,7 +17,7 @@ export function LanguageSwitcher({ className, selectClassName }: LanguageSwitche
       <span className="sr-only">{t("language.label")}</span>
       <Select
         className={cn(
-          "border-input h-9 min-w-28 rounded-lg border bg-white/90 px-2.5 text-xs font-medium shadow-sm backdrop-blur",
+          "border-input h-9 min-w-28 rounded-lg border bg-card/90 px-2.5 text-xs font-medium shadow-sm backdrop-blur",
           selectClassName,
         )}
         value={locale}

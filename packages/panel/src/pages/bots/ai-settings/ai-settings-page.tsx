@@ -1455,7 +1455,7 @@ export function BotAiSettingsPage() {
                       </p>
                       <Link
                         to={`/bots/${botId}/debugger?tab=engagement`}
-                        className="focus-visible:ring-ring border-input hover:border-input hover:bg-background inline-flex h-10 items-center justify-center rounded-lg border bg-white px-3.5 text-sm font-semibold transition-[background-color,border-color,color] focus-visible:ring-2 focus-visible:outline-none"
+                        className="focus-visible:ring-ring border-input hover:border-input hover:bg-background bg-card inline-flex h-10 items-center justify-center rounded-lg border px-3.5 text-sm font-semibold transition-[background-color,border-color,color] focus-visible:ring-2 focus-visible:outline-none"
                       >
                         {t("engagement.reviewRecords")}
                       </Link>

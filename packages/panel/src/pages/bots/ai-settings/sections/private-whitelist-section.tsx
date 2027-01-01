@@ -56,7 +56,7 @@ export function PrivateChatWhitelistSection({
         </div>
 
         {accessMode === "allowlist" && whitelist.length > 0 && (
-          <div className="divide-y overflow-hidden rounded-lg border bg-white">
+          <div className="bg-card divide-y overflow-hidden rounded-lg border">
             {whitelist.map((userId) => (
               <div key={userId} className="flex min-h-12 items-center justify-between px-3 py-2">
                 <span className="flex items-center gap-3 font-mono text-sm">

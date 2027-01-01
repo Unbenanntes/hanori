@@ -113,7 +113,7 @@ export function AiSettingsSearch({
               clear();
             }
           }}
-          className="h-10 bg-white pr-10 pl-10 [&::-webkit-search-cancel-button]:appearance-none"
+          className="bg-card h-10 pr-10 pl-10 [&::-webkit-search-cancel-button]:appearance-none"
           placeholder={labels.search}
           aria-label={labels.search}
           role="combobox"
@@ -144,7 +144,7 @@ export function AiSettingsSearch({
           id={listboxId}
           role="listbox"
           aria-label={labels.search}
-          className="border-border absolute top-full right-0 left-0 z-30 mt-2 max-h-80 overflow-y-auto rounded-xl border bg-white p-1.5 shadow-[0_16px_40px_rgb(48_39_52/0.18)]"
+          className="border-border bg-card absolute top-full right-0 left-0 z-30 mt-2 max-h-80 overflow-y-auto rounded-xl border p-1.5 shadow-[0_16px_40px_rgb(48_39_52/0.18)]"
         >
           <p className="sr-only" role="status" aria-live="polite">
             {labels.resultCount(results.length)}
