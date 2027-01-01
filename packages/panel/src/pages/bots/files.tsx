@@ -6,6 +6,7 @@ import { Switch } from "@/components/ui/switch";
 import { Popover } from "@/components/ui/popover";
 import { authFetch, client } from "@/lib/client";
 import { triggerDownload } from "@/lib/download";
+import { useIsDark } from "@/lib/theme";
 import {
   DEFAULT_MAX_INJECTION_SIZE,
   IMAGE_EXTENSIONS,
@@ -38,7 +39,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 
-const configureEditorTheme: BeforeMount = (monaco) => {
+type Monaco = Parameters<BeforeMount>[0];
+
+function configureEditorTheme(monaco: Monaco, dark: boolean) {
   const styles = getComputedStyle(document.documentElement);
   const color = (token: string) => {
     const value = styles.getPropertyValue(`--color-${token}`).trim();
@@ -52,7 +55,7 @@ const configureEditorTheme: BeforeMount = (monaco) => {
       : value;
   };
   monaco.editor.defineTheme("hanori", {
-    base: "vs",
+    base: dark ? "vs-dark" : "vs",
     inherit: true,
     rules: [
       { token: "comment", foreground: color("muted-foreground").slice(1) },
@@ -76,7 +79,7 @@ const configureEditorTheme: BeforeMount = (monaco) => {
       focusBorder: color("primary"),
     },
   });
-};
+}
 
 interface FileEntry {
   name: string;
@@ -132,6 +135,11 @@ function encodeFilePath(filePath: string): string {
 export function BotFilesPage() {
   const { t, i18n } = useTranslation("botData");
   const { botId } = useParams<{ botId: string }>();
+  const dark = useIsDark();
+  const monacoRef = useRef<Monaco | null>(null);
+  useEffect(() => {
+    if (monacoRef.current) configureEditorTheme(monacoRef.current, dark);
+  }, [dark]);
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -694,7 +702,7 @@ export function BotFilesPage() {
       </div>
 
       <div
-        className="flex overflow-hidden rounded-xl border bg-white"
+        className="bg-card flex overflow-hidden rounded-xl border"
         style={{ height: "calc(100dvh - 210px)" }}
       >
         {/* File list sidebar */}
@@ -874,7 +882,7 @@ export function BotFilesPage() {
                           type="button"
                           className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
                             isInjectable
-                              ? "border-primary bg-primary text-white"
+                              ? "border-primary bg-primary text-primary-foreground"
                               : "border-muted-foreground/30 hover:border-primary"
                           }`}
                           title={
@@ -1003,7 +1011,10 @@ export function BotFilesPage() {
                     value={content}
                     onChange={(value) => setContent(value ?? "")}
                     theme="hanori"
-                    beforeMount={configureEditorTheme}
+                    beforeMount={(monaco) => {
+                      monacoRef.current = monaco;
+                      configureEditorTheme(monaco, dark);
+                    }}
                     options={{
                       automaticLayout: true,
                       minimap: { enabled: false },

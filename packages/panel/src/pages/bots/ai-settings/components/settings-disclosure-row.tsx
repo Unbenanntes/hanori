@@ -48,7 +48,7 @@ export function SettingsDisclosureRow({
       >
         <AccordionItem
           value="content"
-          className="ring-foreground/[0.04] data-[state=open]:ring-primary/15 rounded-xl bg-white shadow-[var(--shadow-surface)] ring-1"
+          className="ring-foreground/[0.04] data-[state=open]:ring-primary/15 bg-card rounded-xl shadow-[var(--shadow-surface)] ring-1"
         >
           <AccordionTrigger
             id={`${settingElementId(settingId)}-trigger`}
@@ -79,7 +79,7 @@ export function SettingsDisclosureRow({
               </span>
             )}
           </AccordionTrigger>
-          <AccordionContent className="border-border border-t bg-white px-4 py-4 sm:px-5">
+          <AccordionContent className="border-border bg-card border-t px-4 py-4 sm:px-5">
             {flattenCard ? <EmbeddedCardProvider>{children}</EmbeddedCardProvider> : children}
           </AccordionContent>
         </AccordionItem>

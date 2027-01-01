@@ -237,7 +237,7 @@ function ConfigDraft({
                 {...controlProps}
                 value={String(draft[field.key])}
                 onChange={(event) => edit(field.key, event.target.value)}
-                className="border-input focus-visible:ring-ring/20 h-10 w-full min-w-0 rounded-lg border bg-white px-3 text-base outline-none focus-visible:ring-2 disabled:opacity-50 md:text-sm"
+                className="border-input focus-visible:ring-ring/20 bg-card h-10 w-full min-w-0 rounded-lg border px-3 text-base outline-none focus-visible:ring-2 disabled:opacity-50 md:text-sm"
               >
                 <option value="">{t("config.choose")}</option>
                 {field.options?.map((option) => (

@@ -548,7 +548,7 @@ export function EngagementSamplesSection({ botId }: EngagementSamplesSectionProp
         )}
 
         {items.length > 0 && (
-          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
+          <div className="bg-card/95 sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 shadow-sm backdrop-blur">
             <Checkbox
               checked={allSelected ? true : partiallySelected ? "indeterminate" : false}
               disabled={reviewActionsDisabled}
@@ -699,7 +699,7 @@ function EvaluationGroup({
 }) {
   const { t } = useTranslation("aiSettings");
   return (
-    <section className="rounded-md border bg-white p-2">
+    <section className="bg-card rounded-md border p-2">
       <h4 className="font-medium">{title}</h4>
       <p className="text-muted-foreground mt-0.5 text-[11px]">
         {t("engagementSamples.evaluationCoverage", {
@@ -761,7 +761,7 @@ function EngagementSampleRowView({
   };
 
   return (
-    <article className="min-w-0 rounded-xl border bg-white px-3 py-3 shadow-sm sm:px-4">
+    <article className="bg-card min-w-0 rounded-xl border px-3 py-3 shadow-sm sm:px-4">
       <div className="flex min-w-0 items-start gap-2.5">
         <Checkbox
           checked={selected}

@@ -108,7 +108,7 @@ export function ConversationToolbar({
   return (
     <div
       className={cn(
-        "flex shrink-0 gap-2 border-b border-border/80 bg-white px-3 py-2.5 sm:px-4",
+        "flex shrink-0 gap-2 border-b border-border/80 bg-card px-3 py-2.5 sm:px-4",
         view === "messages"
           ? "flex-col sm:flex-row sm:items-center sm:justify-between"
           : "items-center justify-between",
@@ -132,7 +132,7 @@ export function ConversationToolbar({
           className={cn(
             "focus-visible:ring-ring inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-[background-color,box-shadow,color,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96]",
             view === "messages"
-              ? "text-foreground bg-white shadow-[0_1px_2px_rgb(48_39_52/0.08),0_0_0_1px_rgb(48_39_52/0.04)]"
+              ? "text-foreground bg-card dark:bg-muted shadow-[0_1px_2px_rgb(48_39_52/0.08),0_0_0_1px_rgb(48_39_52/0.04)]"
               : "text-muted-foreground hover:text-foreground",
           )}
         >
@@ -155,7 +155,7 @@ export function ConversationToolbar({
           className={cn(
             "focus-visible:ring-ring inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-[background-color,box-shadow,color,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40",
             view === "summaries"
-              ? "text-foreground bg-white shadow-[0_1px_2px_rgb(48_39_52/0.08),0_0_0_1px_rgb(48_39_52/0.04)]"
+              ? "text-foreground bg-card dark:bg-muted shadow-[0_1px_2px_rgb(48_39_52/0.08),0_0_0_1px_rgb(48_39_52/0.04)]"
               : "text-muted-foreground hover:text-foreground",
           )}
           title={hasSummaries ? undefined : t("conversations.noSummaries")}

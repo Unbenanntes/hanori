@@ -36,7 +36,7 @@ export function SummaryCard({
   return (
     <article
       className={cn(
-        "rounded-xl border bg-white p-3 shadow-[0_1px_2px_rgb(48_39_52/0.035)] sm:px-3.5",
+        "rounded-xl border bg-card p-3 shadow-[0_1px_2px_rgb(48_39_52/0.035)] sm:px-3.5",
         summary.isActive ? "border-success-border" : "border-border/80",
       )}
     >
@@ -131,7 +131,7 @@ export function SummaryCard({
               onKeyDown={(event) => {
                 if (event.key === "Escape" && !editBusy) onCancelEdit?.();
               }}
-              className="focus-visible:ring-ring border-border min-h-40 w-full resize-y rounded-lg border bg-white px-3 py-2 text-sm leading-6 outline-none focus-visible:ring-2 disabled:opacity-60"
+              className="focus-visible:ring-ring border-border bg-card min-h-40 w-full resize-y rounded-lg border px-3 py-2 text-sm leading-6 outline-none focus-visible:ring-2 disabled:opacity-60"
             />
             <p className="text-muted-foreground text-xs">{t("conversations.summaryEditHint")}</p>
             <div className="flex flex-wrap gap-2">

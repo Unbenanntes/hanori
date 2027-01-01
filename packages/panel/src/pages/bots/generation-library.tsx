@@ -1117,7 +1117,7 @@ function CharacterFormCard({
                         className={`block w-full rounded-md border px-3 py-2 text-left text-xs transition-colors ${
                           form.ownerTelegramId === String(profile.telegramId)
                             ? "border-primary bg-accent"
-                            : "hover:bg-background bg-white"
+                            : "hover:bg-background bg-card"
                         }`}
                         onClick={() => onOwnerProfileSelect(String(profile.telegramId))}
                         disabled={editing || characterSource === "danbooru"}

@@ -16,7 +16,7 @@ export function RadioGroupItem({
   return (
     <RadioGroupPrimitive.Item
       className={cn(
-        "border-input text-primary focus-visible:ring-ring aspect-square size-4 shrink-0 rounded-full border bg-white shadow-sm outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
+        "border-input text-primary focus-visible:ring-ring aspect-square size-4 shrink-0 rounded-full border bg-card shadow-sm outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}

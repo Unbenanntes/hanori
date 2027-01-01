@@ -106,7 +106,7 @@ function InstallationStatus({ status }: { status: GitHubAppStatus }) {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <p className="truncate text-sm font-semibold">{installation.accountLogin}</p>
-              <Badge className="border-success-border text-success bg-white">
+              <Badge className="border-success-border text-success bg-card">
                 {t("githubTools.connectedBadge")}
               </Badge>
               <Badge variant="muted">{installation.accountType}</Badge>

@@ -1,0 +1,165 @@
+/* Dark panel theme: the tokens of style.css, then the surfaces that do not use a token. */
+:root.dark {
+  color-scheme: dark;
+  --color-background: #17131a;
+  --color-foreground: #ece5ee;
+  --color-card: #211b25;
+  --color-card-foreground: #ece5ee;
+  --color-muted: #2e2533;
+  --color-muted-foreground: #ab9db0;
+  --color-border: #372e3c;
+  --color-input: #4a3f50;
+  --color-primary: #e88fb0;
+  --color-primary-hover: #f0a5c0;
+  --color-primary-foreground: #2b0f1b;
+  --color-destructive: #f08c99;
+  --color-destructive-hover: #f6a3ae;
+  --color-destructive-foreground: #2e0d13;
+  --color-accent: #3b2632;
+  --color-accent-foreground: #f4b7cd;
+  --color-popover: #28212c;
+  --color-popover-foreground: #ece5ee;
+  --color-ring: #e88fb0;
+  --color-surface-subtle: #1b161f;
+  --color-secondary: #222e3b;
+  --color-secondary-foreground: #abc6e1;
+  --color-secondary-border: #35485b;
+  --color-lilac: #2f2638;
+  --color-lilac-foreground: #cdb1de;
+  --color-lilac-border: #463851;
+  --color-success: #82cbaa;
+  --color-success-soft: #1c2d26;
+  --color-success-border: #2e4c3f;
+  --color-warning: #dfb577;
+  --color-warning-soft: #32291b;
+  --color-warning-border: #54452c;
+  --color-danger-soft: #3a2028;
+  --color-danger-border: #5d333e;
+  --color-code: #110e14;
+  --color-chart-1: #e88fb0;
+  --color-chart-2: #8fb6d3;
+  --color-chart-3: #b797c7;
+  --color-chart-4: #82b9a2;
+  --color-chart-5: #dcae8b;
+  --color-heatmap-0: #2c2431;
+  --color-heatmap-1: #56303f;
+  --color-heatmap-2: #894660;
+  --color-heatmap-3: #c0678a;
+  --color-heatmap-4: #f09fbd;
+  --shadow-surface: 0 1px 2px rgb(0 0 0 / 0.2), 0 4px 16px rgb(0 0 0 / 0.12);
+  --shadow-surface-hover: 0 2px 4px rgb(0 0 0 / 0.25), 0 8px 24px rgb(0 0 0 / 0.25);
+}
+
+.dark ::selection {
+  background: rgb(232 143 176 / 0.3);
+}
+
+.dark .hanori-sidebar {
+  background: linear-gradient(180deg, #241c27, #1e1922 60%, #1c1b24);
+}
+
+.dark .hanori-sidebar a[aria-current="page"] {
+  background: linear-gradient(100deg, #402836, #2f2638);
+}
+
+.dark .hanori-workspace {
+  background: var(--color-background);
+}
+
+.dark .bot-list-page [data-testid="bot-card"]:nth-child(3n + 2) .bot-initial {
+  background: var(--color-secondary);
+  color: var(--color-secondary-foreground);
+}
+
+.dark .bot-list-page [data-testid="bot-card"]:nth-child(3n + 3) .bot-initial {
+  background: var(--color-lilac);
+  color: var(--color-lilac-foreground);
+}
+
+@media (min-width: 48rem) {
+  .dark .hanori-app-shell {
+    background: #100d12;
+  }
+
+  .dark .hanori-workspace {
+    box-shadow: 0 0 0 1px var(--color-border);
+  }
+}
+
+.dark .hanori-empty-mark {
+  background: linear-gradient(135deg, var(--color-accent), var(--color-secondary));
+}
+
+.dark .login-page {
+  background:
+    radial-gradient(ellipse at 5% 45%, #36212c 0, transparent 55%),
+    radial-gradient(ellipse at 100% 5%, #1e2a36 0, transparent 45%), var(--color-background);
+}
+
+.dark .login-scene {
+  border-color: var(--color-border);
+}
+
+.dark .login-card {
+  background: rgb(33 27 37 / 0.92);
+}
+
+/* The artwork is drawn for a light page. */
+.dark :is(.login-scene, .settings-heading-art) img {
+  filter: brightness(0.82);
+}
+
+.dark .settings-profile {
+  background: linear-gradient(135deg, var(--color-accent), var(--color-secondary));
+}
+
+.dark .settings-avatar {
+  border-color: rgb(255 255 255 / 0.12);
+  background: var(--color-card);
+}
+
+.dark .settings-profile-workspace {
+  border-top-color: rgb(255 255 255 / 0.12);
+}
+
+.dark :is(.settings-role, .settings-section-icon, .settings-member-avatar) {
+  background: var(--color-lilac);
+  color: var(--color-lilac-foreground);
+}
+
+.dark .settings-member:nth-child(2n) .settings-member-avatar {
+  background: var(--color-accent);
+  color: var(--color-accent-foreground);
+}
+
+.dark :is(.settings-invite-block, .settings-pairing-code-card) {
+  background: var(--color-surface-subtle);
+}
+
+.dark .settings-generated-link {
+  background: rgb(0 0 0 / 0.25);
+}
+
+/* Recharts sets its own colors as attributes and inline styles. */
+.dark .recharts-cartesian-axis-tick-value {
+  fill: var(--color-muted-foreground);
+}
+
+.dark .recharts-default-tooltip {
+  border-color: var(--color-border) !important;
+  background: var(--color-popover) !important;
+}
+
+.dark .recharts-tooltip-cursor {
+  fill: rgb(255 255 255 / 0.06);
+  stroke: var(--color-input);
+}
+
+.dark .recharts-dot {
+  fill: var(--color-card);
+}
+
+/* A dark shadow does not separate a dialog from a dark page. */
+.dark :is([role="dialog"], [role="alertdialog"]) {
+  outline: 1px solid var(--color-border);
+}

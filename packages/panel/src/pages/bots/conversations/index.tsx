@@ -856,7 +856,7 @@ function BotConversationsContent({ botId }: { botId: string | undefined }) {
         {notice ? (
           <div
             role={notice.needsRefresh ? "alert" : "status"}
-            className="border-border flex shrink-0 flex-wrap items-center gap-3 rounded-xl border bg-white px-4 py-3 text-sm"
+            className="border-border bg-card flex shrink-0 flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm"
           >
             <p className="min-w-0 flex-1">
               {notice.kind === "active"
@@ -880,10 +880,10 @@ function BotConversationsContent({ botId }: { botId: string | undefined }) {
           </div>
         ) : null}
 
-        <div className="grid min-h-0 min-w-0 flex-1 overflow-hidden rounded-[20px] bg-white shadow-[0_0_0_1px_rgb(48_39_52/0.055),0_1px_2px_-1px_rgb(48_39_52/0.06),0_12px_32px_-20px_rgb(48_39_52/0.2)] xl:grid-cols-[minmax(19rem,21rem)_minmax(0,1fr)]">
+        <div className="bg-card grid min-h-0 min-w-0 flex-1 overflow-hidden rounded-[20px] shadow-[0_0_0_1px_rgb(48_39_52/0.055),0_1px_2px_-1px_rgb(48_39_52/0.06),0_12px_32px_-20px_rgb(48_39_52/0.2)] xl:grid-cols-[minmax(19rem,21rem)_minmax(0,1fr)]">
           <aside
             className={cn(
-              "min-h-0 min-w-0 flex-col bg-white xl:border-r xl:border-border/80",
+              "min-h-0 min-w-0 flex-col bg-card xl:border-r xl:border-border/80",
               selectedConv === null ? "flex" : "hidden xl:flex",
             )}
             aria-label={t("conversations.listLabel")}
@@ -1086,7 +1086,7 @@ function BotConversationsContent({ botId }: { botId: string | undefined }) {
           >
             {selectedConv ? (
               <>
-                <div className="border-border/80 flex min-h-[72px] shrink-0 items-start gap-2 border-b bg-white px-3 py-2.5 sm:px-4 xl:h-[72px] xl:items-center">
+                <div className="border-border/80 bg-card flex min-h-[72px] shrink-0 items-start gap-2 border-b px-3 py-2.5 sm:px-4 xl:h-[72px] xl:items-center">
                   <button
                     ref={backButtonRef}
                     type="button"
@@ -1309,7 +1309,7 @@ function BotConversationsContent({ botId }: { botId: string | undefined }) {
                         ) : null}
                         {cleanupConfirm && cleanupPreview && cleanupPreview.eligibleCount > 0 ? (
                           <div
-                            className="border-warning-border rounded-lg border bg-white p-3"
+                            className="border-warning-border bg-card rounded-lg border p-3"
                             role="group"
                             aria-label={t("conversations.confirmSummaryCleanupTitle")}
                           >
@@ -1361,7 +1361,7 @@ function BotConversationsContent({ botId }: { botId: string | undefined }) {
                                 ? "status"
                                 : "alert"
                             }
-                            className="border-border rounded-lg border bg-white px-3 py-2 leading-5"
+                            className="border-border bg-card rounded-lg border px-3 py-2 leading-5"
                           >
                             <p>
                               {summaryFeedback.kind === "cleaned"
@@ -1449,7 +1449,7 @@ function BotConversationsContent({ botId }: { botId: string | undefined }) {
                                 setSumPage(next);
                               }
                             }}
-                            className="border-border/80 flex shrink-0 items-center justify-center gap-2 border-t bg-white px-3 py-2"
+                            className="border-border/80 bg-card flex shrink-0 items-center justify-center gap-2 border-t px-3 py-2"
                           />
                         ) : null}
                       </>
@@ -1459,7 +1459,7 @@ function BotConversationsContent({ botId }: { botId: string | undefined }) {
               </>
             ) : (
               <div className="text-muted-foreground flex h-full min-h-72 flex-col items-center justify-center px-8 text-center">
-                <span className="text-muted-foreground flex size-12 items-center justify-center rounded-2xl bg-white shadow-[0_0_0_1px_rgb(48_39_52/0.06),0_4px_12px_rgb(48_39_52/0.06)]">
+                <span className="text-muted-foreground bg-card flex size-12 items-center justify-center rounded-2xl shadow-[0_0_0_1px_rgb(48_39_52/0.06),0_4px_12px_rgb(48_39_52/0.06)]">
                   <MessageSquareText className="size-5" aria-hidden="true" />
                 </span>
                 <h2 className="text-foreground mt-4 text-sm font-semibold">
@@ -1485,7 +1485,7 @@ function BotConversationsContent({ botId }: { botId: string | undefined }) {
             aria-modal="true"
             aria-labelledby="delete-title"
             aria-describedby="delete-description"
-            className="w-full max-w-sm rounded-[20px] bg-white p-5 shadow-[0_24px_64px_rgb(48_39_52/0.22),0_0_0_1px_rgb(48_39_52/0.08)]"
+            className="bg-card w-full max-w-sm rounded-[20px] p-5 shadow-[0_24px_64px_rgb(48_39_52/0.22),0_0_0_1px_rgb(48_39_52/0.08)]"
           >
             <div className="flex items-start gap-3">
               <span className="bg-danger-soft text-destructive flex size-10 shrink-0 items-center justify-center rounded-xl">

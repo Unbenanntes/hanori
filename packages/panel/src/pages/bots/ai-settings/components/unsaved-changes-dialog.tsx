@@ -82,7 +82,7 @@ export function UnsavedChangesDialog({
         aria-labelledby="unsaved-changes-title"
         aria-describedby="unsaved-changes-description"
         aria-busy={busy}
-        className="w-full max-w-md rounded-[20px] bg-white p-5 shadow-[0_24px_64px_rgb(48_39_52/0.22),0_0_0_1px_rgb(48_39_52/0.08)]"
+        className="bg-card w-full max-w-md rounded-[20px] p-5 shadow-[0_24px_64px_rgb(48_39_52/0.22),0_0_0_1px_rgb(48_39_52/0.08)]"
       >
         <div className="flex items-start gap-3">
           <span className="bg-warning-soft text-warning flex size-10 shrink-0 items-center justify-center rounded-xl">

@@ -18,7 +18,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex items-start gap-4 rounded-2xl border border-border bg-white/70 p-5 sm:p-6",
+        "flex items-start gap-4 rounded-2xl border border-border bg-card/70 p-5 sm:p-6",
         className,
       )}
     >
