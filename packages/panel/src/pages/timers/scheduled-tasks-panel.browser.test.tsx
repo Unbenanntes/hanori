@@ -9,14 +9,26 @@ import type {
   ScheduledTaskRecord,
   ScheduledTaskRun,
 } from "@cos-tool-bot/shared";
-const api = vi.hoisted(() => ({ tasks: vi.fn(), bots: vi.fn(), run: vi.fn(), runs: vi.fn() }));
+const api = vi.hoisted(() => ({
+  tasks: vi.fn(),
+  bots: vi.fn(),
+  run: vi.fn(),
+  runs: vi.fn(),
+  remove: vi.fn(),
+  manage: vi.fn(),
+}));
 vi.mock("@/lib/client", () => ({
   client: {
     api: {
       bots: { $get: api.bots },
       "scheduled-tasks": {
         $get: api.tasks,
-        ":id": { run: { $post: api.run }, runs: { $get: api.runs } },
+        ":id": {
+          $delete: api.remove,
+          manage: { $post: api.manage },
+          run: { $post: api.run },
+          runs: { $get: api.runs },
+        },
       },
     },
   },
@@ -170,4 +182,93 @@ test("manual claim rejection is shown as an error", async () => {
   await expect
     .element(page.getByRole("alert"))
     .toHaveTextContent("Execution already started or the plan changed");
+});
+
+const deleteButton = () => page.getByRole("button", { name: "Delete task", exact: true });
+test("deletes a finished task only after confirmation and updates the list", async () => {
+  await i18n.changeLanguage("en");
+  current = { ...current, status: "cancelled" };
+  api.remove.mockReset().mockImplementation(async () => {
+    api.tasks.mockImplementation(async () => response([]));
+    return response({ id: "task-a" });
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  render(<ScheduledTasksPanel />);
+  await page.getByRole("button", { name: "Execution history" }).click();
+  await deleteButton().click();
+  expect(confirm.mock.calls[0]?.[0]).toMatch(
+    /Daily team digest.*execution history.*cannot be undone/,
+  );
+  expect(api.remove).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  await deleteButton().click();
+  expect(api.remove).toHaveBeenCalledWith({ param: { id: "task-a" } });
+  await expect
+    .element(page.getByRole("heading", { name: "Daily team digest" }))
+    .not.toBeInTheDocument();
+  // The open run history stops polling together with its task.
+  const polls = api.runs.mock.calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 3_500));
+  expect(api.runs.mock.calls.length).toBe(polls);
+  expect(page.getByRole("alert").elements()).toHaveLength(0);
+  confirm.mockRestore();
+});
+test("offers the deletion only for finished tasks that are not running", async () => {
+  await i18n.changeLanguage("en");
+  api.tasks.mockImplementation(async () =>
+    response(
+      ["pending", "active", "paused", "completed"].map((status) => ({
+        ...current,
+        id: status,
+        status,
+        runningRunId: status === "completed" ? "run" : null,
+      })),
+    ),
+  );
+  render(<ScheduledTasksPanel />);
+  await expect.element(deleteButton()).toBeDisabled();
+  expect(deleteButton().elements()).toHaveLength(1);
+});
+test("explains a refused deletion and keeps the task", async () => {
+  await i18n.changeLanguage("en");
+  current = { ...current, status: "completed" };
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  api.remove
+    .mockReset()
+    .mockResolvedValue(new Response(JSON.stringify({ ok: false, error: "x" }), { status: 409 }));
+  render(<ScheduledTasksPanel />);
+  await deleteButton().click();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("Not deleted");
+  await expect.element(page.getByRole("heading", { name: "Daily team digest" })).toBeVisible();
+  confirm.mockRestore();
+});
+test("lets an administrator cancel an expired proposal that was never approved", async () => {
+  await i18n.changeLanguage("en");
+  const proposal = {
+    ...current,
+    status: "pending" as const,
+    activePlan: null,
+    pendingPlan: plan,
+    pendingVersion: 1,
+    latestRun: null,
+  };
+  const cancel = () => page.getByRole("button", { name: "Cancel task", exact: true });
+  current = { ...proposal, expiresAt: "2099-01-01T00:00:00Z" };
+  const fresh = await render(<ScheduledTasksPanel />);
+  await expect.element(page.getByRole("button", { name: "Reject plan" })).toBeEnabled();
+  expect(cancel().elements()).toHaveLength(0);
+  await fresh.unmount();
+
+  current = { ...proposal, expiresAt: "2026-01-01T00:00:00Z" };
+  api.manage.mockImplementation(async () => {
+    current = { ...current, status: "cancelled", pendingPlan: null, pendingVersion: null };
+    return response(current);
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<ScheduledTasksPanel />);
+  await expect.element(page.getByRole("button", { name: "Reject plan" })).toBeDisabled();
+  await cancel().click();
+  expect(api.manage).toHaveBeenCalledWith({ param: { id: "task-a" }, json: { action: "cancel" } });
+  await expect.element(deleteButton()).toBeEnabled();
+  confirm.mockRestore();
 });

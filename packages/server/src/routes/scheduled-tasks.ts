@@ -84,6 +84,12 @@ export function scheduledTaskRoutes(service?: ScheduledTaskService) {
         return c.json({ ok: true as const, data });
       },
     )
+    .delete("/:id", async (c) => {
+      const task = await service!.getForPanel(c.req.param("id"));
+      if (!task) return c.json({ ok: false as const, error: "Task not found" }, 404);
+      await service!.remove(actor(task), task.id);
+      return c.json({ ok: true as const, data: { id: task.id } });
+    })
     .post("/:id/run", async (c) => {
       const task = await service!.getForPanel(c.req.param("id"));
       if (!task) return c.json({ ok: false as const, error: "Task not found" }, 404);

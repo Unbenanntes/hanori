@@ -98,7 +98,7 @@ export function createScheduledTaskConfirmationHandler(options: {
     callbackQuery: {
       id: string;
       data?: string;
-      from: { id: number; first_name?: string };
+      from: { id: number; first_name?: string; language_code?: string };
       message?: {
         message_id: number;
         chat: { id: number };
@@ -168,10 +168,19 @@ export function createScheduledTaskConfirmationHandler(options: {
         },
       );
     } catch (error) {
+      // Deleted in the panel while this card stayed in the chat.
+      const deleted = (await options.port.get(actor, match[1]!).catch(() => undefined)) === null;
+      const english = !!q.from.language_code && !q.from.language_code.startsWith("zh");
       // Failed authorization must leave the owner's card intact.
       await options.api.raw.answerCallbackQuery({
         callback_query_id: q.id,
-        text: error instanceof Error ? error.message : "任务操作失败",
+        text: deleted
+          ? english
+            ? "This scheduled task has been deleted. The card no longer works."
+            : "这个定时任务已被删除，此卡片不再有效。"
+          : error instanceof Error
+            ? error.message
+            : "任务操作失败",
         show_alert: true,
       });
     }

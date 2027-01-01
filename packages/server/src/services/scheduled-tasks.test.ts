@@ -29,6 +29,7 @@ function memoryDatabase() {
       .replace(/ is null/g, " == null")
       .replace(/ is not null/g, " != null")
       .replace(/ and /g, " && ")
+      .replace(/(\S+) in \(([^)]*)\)/g, "[$2].includes($1)")
       .replace(/ or /g, " || ")
       .replace(/ = /g, " === ")
       .replace(/ <> /g, " !== ");
@@ -104,6 +105,17 @@ function memoryDatabase() {
         return q;
       },
     }),
+    delete: (table: any) => {
+      const q = chain(() => {
+        const removed = rows(table).filter((row) => matches(table, row, q.condition));
+        tables.set(
+          getTableName(table),
+          rows(table).filter((row) => !removed.includes(row)),
+        );
+        return removed;
+      });
+      return q;
+    },
     transaction: (fn: any) => fn(db),
   };
   return { db: db as Database, tables };
@@ -185,6 +197,49 @@ describe("durable scheduled tasks", () => {
     await s.service.manage(admin, task.id, "cancel");
     await expect(s.service.runNow(admin, task.id)).rejects.toThrow("Approved");
     expect(s.execute).not.toHaveBeenCalled();
+  });
+  it("cancels an expired proposal that was never approved, so that it can be deleted", async () => {
+    const s = setup();
+    const { id } = await s.service.propose(actor, plan);
+    vi.setSystemTime(new Date("2026-01-03T00:00:00Z"));
+    await expect(s.service.decide(admin, { id, version: 1, action: "cancel" })).rejects.toThrow(
+      "expired",
+    );
+    await expect(s.service.manage(actor, id, "cancel")).rejects.toThrow("Administrator");
+    for (const action of ["pause", "resume"] as const)
+      await expect(s.service.manage(admin, id, action)).rejects.toThrow("Active task not found");
+    expect(await s.service.manage(admin, id, "cancel")).toMatchObject({
+      status: "cancelled",
+      pendingPlan: null,
+      pendingVersion: null,
+    });
+    await s.service.remove(admin, id);
+    expect(await s.service.getForPanel(id)).toBeNull();
+  });
+  it("deletes only cancelled and completed tasks that are not running", async () => {
+    const s = setup();
+    const row = (id: string) => s.tables.get("scheduled_tasks")!.find((task) => task["id"] === id)!;
+    const { id: pending } = await s.service.propose(actor, plan);
+    await expect(s.service.remove(admin, pending)).rejects.toThrow("Only cancelled or completed");
+
+    const { id } = await approved(s);
+    for (const status of ["active", "paused"]) {
+      row(id)["status"] = status;
+      await expect(s.service.remove(admin, id)).rejects.toThrow("Only cancelled or completed");
+    }
+    for (const status of ["cancelled", "completed"]) {
+      Object.assign(row(id), { status, runningRunId: "run" });
+      await expect(s.service.remove(admin, id)).rejects.toThrow("Task is running");
+    }
+    row(id)["runningRunId"] = null;
+    await expect(s.service.remove(actor, id)).rejects.toThrow("Administrator");
+    for (const other of [{ botId: "other" }, { chatId: -11 }, { threadId: 5 }])
+      await expect(s.service.remove({ ...admin, ...other }, id)).rejects.toThrow("not found");
+
+    await s.service.remove(admin, id);
+    expect(await s.service.getForPanel(id)).toBeNull();
+    expect(await s.service.getForPanel(pending)).not.toBeNull();
+    await expect(s.service.remove(admin, id)).rejects.toThrow("not found");
   });
   it("allows a completed approved one-shot to run manually without rescheduling it", async () => {
     const s = setup();
