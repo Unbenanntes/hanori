@@ -14,7 +14,7 @@ description: 环境变量分类参考、密钥轮换规则与可选服务配置�
 | `PORT`               | 容器内固定监听 `3000`；`docker-compose.direct.yml` 下作为宿主机映射端口（默认 `43100`） |
 | `BACKUP_DIR`         | 本地备份目录，未设时用应用默认目录                                                      |
 | `BETTER_AUTH_URL`    | 生产公开 HTTPS origin，不带末尾 `/` 或路径                                              |
-| `BETTER_AUTH_SECRET` | Better Auth 会话与加密密钥（至少 32 位随机值）；更换会使已有会话失效                    |
+| `BETTER_AUTH_SECRET` | Better Auth 会话与加密密钥（至少 32 位随机值）；更换会使会话失效、两步验证无法通过      |
 | `AUTH_OWNER_EMAIL`   | 首次启动创建 owner 的邮箱                                                               |
 | `PANEL_PASSWORD`     | 首次 bootstrap 密码；登录改密后删除                                                     |
 

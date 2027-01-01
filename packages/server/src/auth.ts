@@ -5,12 +5,14 @@ import {
   authMembers,
   authOrganizations,
   authSessions,
+  authTwoFactors,
   authUsers,
   authVerifications,
 } from "@cos-tool-bot/database";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
-import { createAccessControl, getOrgAdapter, organization } from "better-auth/plugins";
+import { createAccessControl, getOrgAdapter, organization, twoFactor } from "better-auth/plugins";
 import type { Auth } from "better-auth";
 import { and, eq, gt } from "drizzle-orm";
 import { PRODUCT_NAME } from "@cos-tool-bot/shared";
@@ -97,6 +99,7 @@ export function createAuth(db: Database, config: AuthConfig): AppAuth {
         organization: authOrganizations,
         member: authMembers,
         invitation: authInvitations,
+        twoFactor: authTwoFactors,
       },
     }),
     databaseHooks: {
@@ -133,7 +136,21 @@ export function createAuth(db: Database, config: AuthConfig): AppAuth {
         trustedProviders: ["google"],
       },
     },
-    plugins: [organization(organizationOptions)],
+    plugins: [organization(organizationOptions), twoFactor()],
+    hooks: {
+      // The plugin would replace the secret of an enrolled account without asking for a code,
+      // so a stale settings tab could lock the user out.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/two-factor/enable") return;
+        const session = await getSessionFromCtx(ctx);
+        if (session?.user.twoFactorEnabled) {
+          throw new APIError("BAD_REQUEST", {
+            code: "TWO_FACTOR_ALREADY_ENABLED",
+            message: "Two-factor authentication is already enabled",
+          });
+        }
+      }),
+    },
     advanced: {
       useSecureCookies: config.baseURL.startsWith("https://"),
     },

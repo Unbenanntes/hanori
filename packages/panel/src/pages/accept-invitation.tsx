@@ -1,7 +1,9 @@
+import { TwoFactorChallenge } from "@/components/two-factor-challenge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { isTwoFactorRedirect } from "@/lib/two-factor";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
@@ -35,6 +37,7 @@ export function AcceptInvitationPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
 
   useEffect(() => {
     if (!invitationId) return;
@@ -74,16 +77,44 @@ export function AcceptInvitationPage() {
       setLoading(false);
       return;
     }
-    const message = await acceptInvitation(invitationId, t("errors.invitationAcceptFailed"));
-    if (message) setError(message);
-    else navigate("/", { replace: true });
+    if (isTwoFactorRedirect(result.data)) {
+      setNeedsTwoFactor(true);
+      setLoading(false);
+      return;
+    }
+    await joinWorkspace();
     setLoading(false);
+  };
+
+  const joinWorkspace = async () => {
+    const message = await acceptInvitation(invitationId, t("errors.invitationAcceptFailed"));
+    if (!message) return navigate("/", { replace: true });
+    setNeedsTwoFactor(false);
+    setError(message);
   };
 
   if (!invitationId)
     return (
       <div className="flex min-h-screen items-center justify-center p-5">
         <p className="text-destructive max-w-md text-center text-sm">{t("invitation.missingId")}</p>
+      </div>
+    );
+
+  if (needsTwoFactor)
+    return (
+      <div className="flex min-h-screen items-center justify-center p-5">
+        <Card className="w-full max-w-[440px]">
+          <CardHeader>
+            <CardTitle>{t("twoFactor.title")}</CardTitle>
+            <CardDescription>{t("twoFactor.challengeDescription")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <TwoFactorChallenge
+              onVerified={joinWorkspace}
+              onCancel={() => setNeedsTwoFactor(false)}
+            />
+          </CardContent>
+        </Card>
       </div>
     );
 

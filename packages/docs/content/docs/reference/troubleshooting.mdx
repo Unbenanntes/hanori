@@ -28,6 +28,21 @@ description: 按现象定位启动、登录、Telegram、AI、Mini App 与集成
    - **403**：检查工作区成员资格；
    - **两者都 200 仍跳回登录页**：属于前端登录态判断或跳转问题，无需反复重置密码。
 
+## 丢失两步验证的验证器
+
+先用开启时保存的备用码登录：在验证码页面点击 **使用备用码**，登录后到设置中关闭再重新开启，即可绑定新的验证器。
+
+备用码也丢失时，成员请联系所有者，在成员列表中重置两步验证。所有者自己无法登录时，由能访问数据库的部署者执行以下 SQL（换成实际邮箱），然后只用密码登录并重新开启：
+
+```sql
+BEGIN;
+DELETE FROM two_factor WHERE user_id = (SELECT id FROM "user" WHERE email = 'owner@example.com');
+UPDATE "user" SET two_factor_enabled = false WHERE email = 'owner@example.com';
+COMMIT;
+```
+
+如果更换过 `BETTER_AUTH_SECRET`，正确的验证码和备用码也会报错。恢复原值即可，无需重置。
+
 ## 能登录但看不到工作区
 
 受邀邮箱必须与实际登录邮箱完全一致。Google OAuth 测试用户名单、Better Auth 账号、工作区邀请是三层独立检查，缺一不可。请让 owner 重新发邀请，不要手工改数据库成员表。
