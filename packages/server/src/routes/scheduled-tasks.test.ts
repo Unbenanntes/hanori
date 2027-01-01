@@ -1,5 +1,7 @@
+import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { ScheduledTaskRecord } from "@cos-tool-bot/shared";
+import { ownerOrAdmin, requireRoles, type AuthVariables } from "../middleware/better-auth.js";
 import { scheduledTaskRoutes } from "./scheduled-tasks.js";
 import { ScheduledTaskRequestError, ScheduledTaskService } from "../services/scheduled-tasks.js";
 
@@ -16,6 +18,7 @@ function fixture() {
   service.propose = vi.fn().mockResolvedValue(task);
   service.runNow = vi.fn().mockResolvedValue(task);
   service.manage = vi.fn().mockResolvedValue(task);
+  service.remove = vi.fn().mockResolvedValue(undefined);
   return { service, app: scheduledTaskRoutes(service) };
 }
 function post(body: unknown) {
@@ -83,6 +86,38 @@ describe("scheduled task management routes", () => {
       (await app.request("/missing/decision", post({ version: 1, action: "trial" }))).status,
     ).toBe(404);
     expect(service.decide).not.toHaveBeenCalled();
+  });
+  it("deletes a task in its persisted scope and reports refusals", async () => {
+    const { app, service } = fixture();
+    const request = (id = "task-1") => app.request(`/${id}`, { method: "DELETE" });
+    const response = await request();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, data: { id: "task-1" } });
+    expect(service.remove).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: task.botId, chatId: -100, threadId: 7, isAdmin: true }),
+      "task-1",
+    );
+    vi.mocked(service.remove).mockRejectedValue(new ScheduledTaskRequestError("Task is running"));
+    expect((await request()).status).toBe(409);
+    vi.mocked(service.getForPanel).mockResolvedValue(null);
+    expect((await request("missing")).status).toBe(404);
+  });
+  it.each([
+    ["owner", 200],
+    ["admin", 200],
+    ["editor", 403],
+    ["viewer", 403],
+  ])("lets %s delete a task: %i", async (role, status) => {
+    const { app, service } = fixture();
+    const guarded = new Hono<{ Variables: AuthVariables }>()
+      .use("*", async (c, next) => {
+        c.set("authMember", { role } as never);
+        await next();
+      })
+      .use("*", requireRoles(ownerOrAdmin))
+      .route("/", app);
+    expect((await guarded.request("/task-1", { method: "DELETE" })).status).toBe(status);
+    expect(service.remove).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   });
   it("does not expose disabled scheduling as a working API", async () => {
     expect((await scheduledTaskRoutes().request("/")).status).toBe(503);

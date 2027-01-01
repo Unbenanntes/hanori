@@ -180,4 +180,75 @@ describe.runIf(Boolean(url))("scheduled task PostgreSQL migration and manual cla
     });
     expect((await a.runs(actor, task.id))[0]?.status).toBe("interrupted");
   });
+  describe("deleting a finished task", () => {
+    const runsOf = (id: string) =>
+      conn.db.select().from(scheduledTaskRuns).where(eq(scheduledTaskRuns.taskId, id));
+    async function completed(s: ScheduledTaskService) {
+      const task = await approved(s);
+      await conn.db
+        .update(scheduledTasks)
+        .set({ status: "completed" })
+        .where(eq(scheduledTasks.id, task.id));
+      return task.id;
+    }
+
+    it("removes its runs and leaves other tasks alone", async () => {
+      const s = service();
+      const [id, other] = [await completed(s), await completed(s)];
+      for (const task of [id, other]) await s.runNow(actor, task);
+      await vi.waitFor(async () =>
+        expect(
+          (await s.get(actor, id))?.runningRunId ?? (await s.get(actor, other))?.runningRunId,
+        ).toBeNull(),
+      );
+      expect(await runsOf(id)).toHaveLength(1);
+      await s.remove(actor, id);
+      expect(await s.get(actor, id)).toBeNull();
+      expect(await runsOf(id)).toHaveLength(0);
+      expect(await runsOf(other)).toHaveLength(1);
+    });
+
+    it("waits for a start in progress and then refuses", async () => {
+      const s = service();
+      const id = await completed(s);
+      let removal!: Promise<void>;
+      await conn.db.transaction(async (tx) => {
+        await tx
+          .update(scheduledTasks)
+          .set({ runningRunId: crypto.randomUUID() })
+          .where(eq(scheduledTasks.id, id));
+        removal = s.remove(actor, id);
+        removal.catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      await expect(removal).rejects.toThrow("Task is running");
+      expect(await s.get(actor, id)).not.toBeNull();
+    });
+
+    it("lets either the deletion or the start win, never both", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const execute = vi.fn(async () => {
+        await gate;
+        return { output: "done", agent: {} };
+      });
+      const a = service(execute),
+        b = service(execute);
+      let started = 0;
+      for (let round = 0; round < 20; round++) {
+        const id = await completed(a);
+        const operations = [() => a.remove(actor, id), () => b.runNow(actor, id)];
+        if (round % 2) operations.reverse();
+        const results = await Promise.allSettled(operations.map((operation) => operation()));
+        expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+        const task = await a.get(actor, id);
+        expect(await runsOf(id)).toHaveLength(task ? 1 : 0);
+        if (task) started++;
+      }
+      expect(execute).toHaveBeenCalledTimes(started);
+      release();
+      await a.close();
+      await b.close();
+    });
+  });
 });

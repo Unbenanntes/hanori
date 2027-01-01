@@ -322,7 +322,9 @@ export class ScheduledTaskService implements ScheduledTaskPort {
   async manage(actor: ScheduledTaskActor, id: string, action: "pause" | "resume" | "cancel") {
     if (!actor.isAdmin) throw new ScheduledTaskRequestError("Administrator permission required");
     const task = await this.get(actor, id);
-    if (!task || task.status === "cancelled" || !task.activePlan)
+    // A proposal that was never approved has no active plan, but must not stay forever once expired.
+    const proposal = action === "cancel" && task?.status === "pending";
+    if (!task || task.status === "cancelled" || (!task.activePlan && !proposal))
       throw new ScheduledTaskRequestError("Active task not found");
     if (action === "pause" && task.status !== "active")
       throw new ScheduledTaskRequestError("Only active tasks can be paused");
@@ -335,9 +337,9 @@ export class ScheduledTaskService implements ScheduledTaskPort {
         ...(action === "resume"
           ? {
               nextRunAt:
-                task.activePlan.schedule.kind === "once"
-                  ? new Date(task.activePlan.schedule.at)
-                  : nextTaskOccurrence(task.activePlan.schedule, new Date()),
+                task.activePlan!.schedule.kind === "once"
+                  ? new Date(task.activePlan!.schedule.at)
+                  : nextTaskOccurrence(task.activePlan!.schedule, new Date()),
               consecutiveFailures: 0,
             }
           : {}),
@@ -358,6 +360,30 @@ export class ScheduledTaskService implements ScheduledTaskPort {
     if (action !== "resume" && task.runningRunId)
       this.executions.get(task.runningRunId)?.controller.abort();
     return record(row!);
+  }
+  /** Deletes a finished task; its runs follow through the foreign key. */
+  async remove(actor: ScheduledTaskActor, id: string): Promise<void> {
+    if (!actor.isAdmin) throw new ScheduledTaskRequestError("Administrator permission required");
+    // One statement decides against a concurrent start, which claims `runningRunId` on this row.
+    const [removed] = await this.db
+      .delete(scheduledTasks)
+      .where(
+        and(
+          scope(actor),
+          eq(scheduledTasks.id, id),
+          inArray(scheduledTasks.status, ["cancelled", "completed"]),
+          isNull(scheduledTasks.runningRunId),
+        ),
+      )
+      .returning({ id: scheduledTasks.id });
+    if (removed) return;
+    const task = await this.get(actor, id);
+    if (!task) throw new ScheduledTaskRequestError("Task not found");
+    throw new ScheduledTaskRequestError(
+      task.runningRunId
+        ? "Task is running; wait for it to finish before deleting"
+        : "Only cancelled or completed tasks can be deleted",
+    );
   }
   async runNow(actor: ScheduledTaskActor, id: string) {
     if (!actor.isAdmin) throw new ScheduledTaskRequestError("Administrator permission required");

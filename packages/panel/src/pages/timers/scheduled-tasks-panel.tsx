@@ -22,6 +22,13 @@ function taskTime(value: string | null, timezone: string) {
     ? `${new Date(value).toLocaleString(undefined, { timeZone: timezone, hour12: false })} · ${timezone}`
     : "—";
 }
+/** Never approved and too old to decide on, so only cancelling is left. */
+function proposalExpired(task: ScheduledTaskRecord) {
+  return (
+    task.status === "pending" &&
+    (!task.expiresAt || new Date(task.expiresAt).getTime() <= Date.now())
+  );
+}
 export function BotScheduledTasksPage() {
   const { botId } = useParams<{ botId: string }>();
   return <ScheduledTasksPanel key={botId} botId={botId} />;
@@ -101,6 +108,8 @@ export function ScheduledTasksPanel({ botId }: { botId?: string } = {}) {
       await client.api["scheduled-tasks"].$get({ query: botId ? { botId } : {} }),
     );
     setTasks(rows);
+    // A deleted task has no runs left to poll for.
+    setLogs((open) => (open && rows.some((task) => task.id === open.id) ? open : null));
   }, [botId]);
   useEffect(() => {
     let active = true;
@@ -198,6 +207,19 @@ export function ScheduledTasksPanel({ botId }: { botId?: string } = {}) {
         }),
       ),
     );
+  const remove = (task: ScheduledTaskRecord) =>
+    act(async () => {
+      const response = await client.api["scheduled-tasks"][":id"].$delete({
+        param: { id: task.id },
+      });
+      // 404: someone else deleted it first. The reload below removes it from the list.
+      if (response.status === 404) return;
+      if (response.status === 409) {
+        await reload();
+        throw new Error(t("scheduledTasks.deleteConflict"));
+      }
+      await result(response);
+    });
   return (
     <section className="space-y-4" aria-label={t("scheduledTasks.title")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -389,7 +411,7 @@ export function ScheduledTasksPanel({ botId }: { botId?: string } = {}) {
                     {t("scheduledTasks.resume")}
                   </Button>
                 )}
-                {task.activePlan && task.status !== "cancelled" && (
+                {(task.activePlan ? task.status !== "cancelled" : proposalExpired(task)) && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -400,6 +422,20 @@ export function ScheduledTasksPanel({ botId }: { botId?: string } = {}) {
                     }}
                   >
                     {t("scheduledTasks.cancel")}
+                  </Button>
+                )}
+                {["cancelled", "completed"].includes(task.status) && (
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={busy || !!task.runningRunId}
+                    onClick={() => {
+                      const name = (task.activePlan ?? task.pendingPlan)?.name ?? task.id;
+                      if (window.confirm(t("scheduledTasks.deleteConfirm", { name })))
+                        void remove(task);
+                    }}
+                  >
+                    {t("scheduledTasks.delete")}
                   </Button>
                 )}
                 <Button

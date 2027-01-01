@@ -68,6 +68,11 @@ export const admin = {
     resume: "Resume",
     cancel: "Cancel task",
     cancelConfirm: "Cancel this task and discard its pending plan?",
+    delete: "Delete task",
+    deleteConfirm:
+      "Delete “{{name}}”? Its execution history is deleted as well. This cannot be undone.",
+    deleteConflict:
+      "Not deleted: the task is running or is no longer cancelled or completed. The list has been refreshed.",
     logs: "Execution history",
     noRuns: "No runs yet.",
     scheduledFor: "Scheduled for",

@@ -62,12 +62,12 @@ function setup() {
     adminIds: [1],
     isDelegatedGroupAdmin: async (_chat, user) => user === 3,
   });
-  const click = (action = "approve", user = 1, version = 2) =>
+  const click = (action = "approve", user = 1, version = 2, language?: string) =>
     handler({
       callbackQuery: {
         id: "q",
         data: `cos:task:task-1:${version}:${action}`,
-        from: { id: user },
+        from: { id: user, language_code: language },
         message: {
           message_id: 90,
           chat: { id: -42 },
@@ -164,5 +164,34 @@ describe("task confirmation cards", () => {
     expect(s.answer).toHaveBeenCalledWith(
       expect.objectContaining({ text: expect.stringContaining("重新批准") }),
     );
+  });
+
+  it.each([
+    [undefined, "已被删除"],
+    ["zh-hans", "已被删除"],
+    ["en", "has been deleted"],
+  ])("says that the task of an old card was deleted (%s)", async (language, text) => {
+    for (const action of ["approve", "trial", "cancel", "edit"]) {
+      const s = setup();
+      s.get.mockResolvedValue(null);
+      s.decide.mockRejectedValue(new Error("Confirmation expired or plan changed"));
+      await s.click(action, 1, 2, language);
+      expect(s.answer).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ text: expect.stringContaining(text), show_alert: true }),
+      );
+      expect(s.edit).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps the original reason when the task exists or cannot be looked up", async () => {
+    for (const lookup of [async () => record, async () => Promise.reject(new Error("offline"))]) {
+      const s = setup();
+      s.get.mockImplementation(lookup);
+      s.decide.mockRejectedValue(new Error("Confirmation expired or plan changed"));
+      await s.click();
+      expect(s.answer).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "Confirmation expired or plan changed" }),
+      );
+    }
   });
 });
