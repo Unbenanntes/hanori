@@ -188,6 +188,8 @@ Bot Token 可以在管理面板中添加，不必写入 `.env`。
 
 ## 二、后续一键更新
 
+本节适用于从源码构建的部署。使用 `docker-compose.prebuilt.yml` 的服务器可以改为跟随 `production` 分支自动更新，见[自动部署](../infrastructure/auto-deploy/README.md)。
+
 服务器必须位于 `main` 分支，并且仓库中不能有手工修改或未提交文件。第一次获得更新脚本时，执行：
 
 ```bash
