@@ -258,6 +258,7 @@ export const auth = {
     invitationAcceptFailed: "Failed to accept invitation",
     signUpFailed: "Registration failed",
     loginFailed: "Sign-in failed",
+    googleNotConfigured: "Google sign-in isn't set up on this server. Use your email and password.",
     membershipRequired:
       "This account isn't in the workspace yet. Register using an invitation link.",
   },

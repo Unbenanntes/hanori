@@ -246,6 +246,7 @@ export const auth = {
     invitationAcceptFailed: "接受邀请失败",
     signUpFailed: "注册失败",
     loginFailed: "登录失败",
+    googleNotConfigured: "此服务器未配置 Google 登录，请使用邮箱和密码。",
     membershipRequired: "该账号尚未加入工作区，请使用邀请链接注册。",
   },
 } as const;

@@ -163,3 +163,31 @@ test("accepts a backup code and can return to the password step", async () => {
   await expect.element(page.getByText("Settings restored")).toBeVisible();
   expect(authMocks.verifyBackupCode).toHaveBeenCalledWith({ code: "aB3dE-fG7hI" });
 });
+
+test("gives password managers stable fields in both steps", async () => {
+  await signInWithTwoFactor();
+  const code = page.getByLabelText("6-digit code");
+  await expect.element(code).toHaveAttribute("id", "one-time-code");
+  await expect.element(code).toHaveAttribute("name", "one-time-code");
+  await expect.element(code).toHaveAttribute("autocomplete", "one-time-code");
+  await expect.element(page.getByRole("button", { name: "Verify" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect.element(page.getByLabelText("Email")).toHaveAttribute("name", "email");
+  await expect.element(page.getByLabelText("Email")).toHaveAttribute("autocomplete", "username");
+  await expect.element(page.getByLabelText("Password")).toHaveAttribute("name", "password");
+});
+
+test("explains why Google sign-in cannot start", async () => {
+  authMocks.signInSocial.mockResolvedValueOnce({
+    data: null,
+    error: { code: "PROVIDER_NOT_FOUND", status: 404 },
+  });
+  render(
+    <MemoryRouter>
+      <LoginPage />
+    </MemoryRouter>,
+  );
+  await page.getByRole("button", { name: "Google" }).click();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("isn't set up on this server");
+});

@@ -58,9 +58,12 @@ export function ResetPasswordPage() {
               {message}
             </div>
           )}
-          <form onSubmit={submit} className="grid gap-4">
+          <form id="reset-password-form" method="post" onSubmit={submit} className="grid gap-4">
             <Input
+              id="new-password"
+              name="new-password"
               type="password"
+              autoComplete="new-password"
               placeholder={t("resetPassword.newPasswordPlaceholder")}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -68,7 +71,10 @@ export function ResetPasswordPage() {
               required
             />
             <Input
+              id="confirm-password"
+              name="confirm-password"
               type="password"
+              autoComplete="new-password"
               placeholder={t("resetPassword.confirmPasswordPlaceholder")}
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
