@@ -13,6 +13,7 @@ import type {
   AiGroupOverride,
   BotStatus,
   IBotManager,
+  IgnoredForumTopics,
   ImageGenerationReceiptConfig,
   PixAIGenerationRecord,
   ImageGenerationRequestSnapshot,
@@ -294,6 +295,11 @@ export class BotManager implements IBotManager, TelegramRichMessageSender {
       throw new Error(`Bot ${this.botId} is not running with AI configured`);
     }
     this.botConfig.aiReply.groupOverrides[String(input.chatId)] = structuredClone(input.override);
+    this.botConfig.ignoredTopics?.setGroup(input.chatId, input.override.ignoredTopicIds);
+  }
+
+  get ignoredTopics(): IgnoredForumTopics | undefined {
+    return this.botConfig.ignoredTopics;
   }
 
   async sendRichMessage(

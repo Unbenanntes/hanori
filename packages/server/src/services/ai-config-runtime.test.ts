@@ -292,6 +292,19 @@ describe("AI config write-back helpers", () => {
     expect(config).toEqual(snapshot);
   });
 
+  it("keeps the stored ignored topics when the running Bot writes its group settings back", () => {
+    const override = { chatId: -100, whitelisted: true };
+    const write = (stored?: number[], written?: number[]) =>
+      applyGroupOverride(
+        baseConfig({ groupOverrides: { "-100": { ...override, ignoredTopicIds: stored } } }),
+        -100,
+        { ...override, enabled: false, ignoredTopicIds: written },
+      ).groupOverrides["-100"]?.ignoredTopicIds;
+    expect(write([20], undefined)).toEqual([20]);
+    expect(write([20], [30])).toEqual([20]);
+    expect(write(undefined, [30])).toBeUndefined();
+  });
+
   it("merges message config updates over the defaults", () => {
     const config = baseConfig({ messageConfig: { ...DEFAULT_MESSAGE_CONFIG } });
     const snapshot = structuredClone(config);

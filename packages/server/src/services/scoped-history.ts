@@ -1,6 +1,7 @@
 import { conversationMessages, userPrivacySettings, type Database } from "@cos-tool-bot/database";
 import type { HistoryCoverage } from "@cos-tool-bot/shared";
 import { conversationMessageOrderId } from "./conversation-store.js";
+import { outsideIgnoredTopics } from "./ignored-topic-filter.js";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 
 /** Reads attributable messages and optional assistant replies with verified source privacy/topic. */
@@ -31,6 +32,7 @@ export async function readScopedHistory(
       and(
         eq(conversationMessages.botId, source.botId),
         eq(conversationMessages.chatId, source.chatId),
+        outsideIgnoredTopics(source.botId),
         gte(conversationMessages.createdAt, window.since),
         lte(conversationMessages.createdAt, window.until),
         inArray(

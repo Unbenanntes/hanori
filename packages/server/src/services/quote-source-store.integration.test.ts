@@ -35,6 +35,7 @@ describe.runIf(Boolean(url))("quote sources PostgreSQL boundaries", () => {
   });
   it("scopes rows, filters privacy before limit, persists reset and output receipts", async () => {
     await connection.db.transaction(async (tx) => {
+      await tx.execute(sql`CREATE TEMP TABLE bots (id uuid, ai_config json) ON COMMIT DROP`);
       await tx.execute(
         sql`CREATE TEMP TABLE conversation_messages (id serial,bot_id uuid,chat_id bigint,role text,content text,meta json,created_at timestamp DEFAULT now()) ON COMMIT DROP`,
       );

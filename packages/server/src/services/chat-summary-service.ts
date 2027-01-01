@@ -24,6 +24,7 @@ import {
   MAX_COUNT,
   MAX_HOURS,
 } from "./summary-prompts.js";
+import { outsideIgnoredTopics } from "./ignored-topic-filter.js";
 import type { SummaryRunner } from "./summary-runner.js";
 
 const CHECK_INTERVAL_MS = 60_000;
@@ -449,6 +450,7 @@ export class ChatSummaryService {
           SELECT ${conversationMessages.chatId}::float8 AS "chatId"
           FROM ${conversationMessages}
           WHERE ${conversationMessages.botId} = ${botId}
+            AND ${outsideIgnoredTopics(botId)}
             AND EXISTS (
               SELECT 1 FROM ${telegramChats}
               WHERE ${telegramChats.botId} = ${botId}

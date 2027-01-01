@@ -12,6 +12,7 @@ import type {
   ConversationCallbacks,
   ImageGenerationReceiptConfig,
   ImageGenerationRequestSnapshot,
+  IgnoredForumTopics,
   MediaTranscriptionPort,
   ModelEntry,
   TokenUsageRecord,
@@ -69,6 +70,13 @@ import { createGitHubIssueProposalCallbackHandler } from "./services/github-issu
 import { createHarnessMiddleware, type HarnessMiddlewareOptions } from "./harness/middleware.js";
 import { createHarnessTelegram } from "./harness/telegram.js";
 import type { HarnessBotPort } from "./harness/types.js";
+import {
+  createCrossTopicQuoteMiddleware,
+  createIgnoredTopicMiddleware,
+  inheritIgnoredTopicSendGuard,
+  installIgnoredTopicSendGuard,
+  type MessageTopicLookup,
+} from "./middleware/ignored-topics.js";
 import { createLogMiddleware } from "./middleware/log.js";
 import {
   createTelegramObservationMiddleware,
@@ -159,6 +167,9 @@ export interface BotConfig {
   miniAppUrl?: string;
   cosInside?: CosInsideCommandConfig;
   harness?: HarnessBotPort;
+  /** Live list shared with BotManager; saving the settings changes it in place. */
+  ignoredTopics?: IgnoredForumTopics;
+  lookupMessageTopic?: MessageTopicLookup;
 }
 
 const PHOTO_PREVIEW_REENCODE_THRESHOLD_BYTES = 2 * 1024 * 1024;
@@ -224,6 +235,7 @@ export async function sendLocalImageFiles(
       throw error;
     }
   });
+  inheritIgnoredTopicSendGuard(api, deliveryApi);
   const topic = input.threadId === undefined ? {} : { message_thread_id: input.threadId };
   const replyOptions =
     typeof input.replyToMessageId === "number" &&
@@ -336,6 +348,10 @@ export function createBot(config: BotConfig) {
       logger: (level, message, meta) => logger[level](meta ?? {}, message),
     }),
   );
+  if (config.ignoredTopics) {
+    installIgnoredTopicSendGuard(bot.api, config.ignoredTopics);
+    bot.use(createIgnoredTopicMiddleware(config.ignoredTopics));
+  }
   const commandRegistry = new ActiveCommandRegistry(bot);
 
   const authGuard = createAuthGuard(adminChatIds);
@@ -404,6 +420,8 @@ export function createBot(config: BotConfig) {
   // Command lanes use independent constraints, so control and configuration work never waits
   // for a long-running AI reply while conflicting command mutations remain serialized.
   bot.use(sequentialize(getUpdateConstraint));
+  if (config.ignoredTopics)
+    bot.use(createCrossTopicQuoteMiddleware(config.ignoredTopics, config.lookupMessageTopic));
   bot.use(stream());
   bot.use(
     createTelegramObservationMiddleware(config.botId, config.telegramObservation, config.onLog),

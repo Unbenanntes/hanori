@@ -970,6 +970,70 @@ export const aiSettings = {
     toolsOverrides: "Tools Overrides",
     enableImageGeneration: "Enable image generation for all users",
   },
+  ignoredTopics: {
+    title: "Ignored topics",
+    description:
+      "The Bot discards messages, commands, buttons and edits from these topics as soon as they arrive: nothing is stored, sent to a model or answered. Saved changes apply at once.",
+    general: "General (ID 1)",
+    topic: "Topic {{id}}",
+    placeholder: "Topic ID or link, e.g. https://t.me/c/1234567890/42/7",
+    addAria: "Ignore topic",
+    removeAria: "Stop ignoring topic {{id}}",
+    reviewData: "Stored data",
+    reviewDataAria: "Show stored data of topic {{id}}",
+    help: "To find the ID, copy the link of any message in the topic: it is the number before the message number. Use 1 for General, whose messages carry no topic number.",
+    readOnly: "Only owners and admins can change this list.",
+    telegramNotice:
+      "Telegram still delivers these messages to your server; no Bot setting can prevent that. Keep the most sensitive conversations in a group without the Bot.",
+    invalid: "Enter a topic ID, or a t.me link to the topic or to a message in it.",
+    chatMismatch: "This link belongs to another group.",
+    duplicate: "Topic {{id}} is already in the list.",
+    tooMany: "A group can ignore up to {{count}} topics.",
+    ambiguousLink:
+      "This link has only one number, so {{id}} could also be a message. Check that it is the topic.",
+    unverifiedGroup:
+      "This link names a public group. Check that topic {{id}} belongs to this group.",
+    removeGroupDenied: "This group ignores topics. Only owners and admins can remove its settings.",
+    removeGroupWarning:
+      "Its ignored topics will be removed as well, so the Bot will read them again.",
+  },
+  topicData: {
+    title: "Delete stored data of {{topic}}?",
+    deletedTitle: "Deleted stored data of {{topic}}",
+    description:
+      "The Bot no longer reads or stores this topic. What it stored earlier stays in the database, hidden, until you delete it. Deleting cannot be undone.",
+    loading: "Counting stored data…",
+    loadFailed: "Could not count the stored data. Nothing was deleted.",
+    deleteFailed: "Could not delete the data. Nothing was deleted.",
+    empty: "No stored data can be matched to this topic.",
+    counts: {
+      messages: "Messages",
+      summaries: "Compacted summaries of the whole group",
+      engagementSamples: "Reply decision samples",
+      engagementContexts: "Samples of other topics that lose their stored context",
+      memories: "Memories",
+      affinityNotes: "Affinity notes",
+      videoJobs: "Video jobs",
+      logs: "Log entries",
+    },
+    summariesNotice:
+      "Compacted summaries mix all topics of the group and cannot be split, so all of them are deleted. The Bot builds new ones from the remaining messages.",
+    undetermined: {
+      messages:
+        "{{total}} messages have no topic number. They stay stored, but are no longer read.",
+      engagementSamples: "{{total}} reply decision samples match no stored message and stay.",
+      memories:
+        "{{total}} memories of this group match no stored message and stay. Review them under Memories.",
+    },
+    activeVideoJobs:
+      "{{total}} video jobs are still running. Open this again when they have finished.",
+    limits:
+      "Not covered: timers, results of /summary and image generation records, which hold no topic; messages forwarded to other topics; backups; and anything already sent to a model provider.",
+    keep: "Keep data",
+    close: "Close",
+    delete: "Delete data",
+    deleting: "Deleting…",
+  },
   promptPreview: {
     title: "Prompt Preview",
     closeAria: "Close prompt preview",

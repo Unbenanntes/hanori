@@ -97,6 +97,9 @@ test("group shows effective defaults and can customize then restore inheritance"
     const [override, setOverride] = useState<AiGroupOverride>({ chatId: -1, whitelisted: true });
     return (
       <GroupOverrideRow
+        savedIgnoredTopicIds={[]}
+        canManageIgnoredTopics
+        onReviewTopicData={vi.fn()}
         groupKey="-1"
         override={override}
         engagement={{ ...DEFAULT_ENGAGEMENT_POLICY, style: "assistant", cooldownSeconds: 90 }}

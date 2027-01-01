@@ -8,7 +8,7 @@ import {
 } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import { bots, memoryConsolidationState } from "@cos-tool-bot/database";
-import type { AiConfigStored, BotWithStatus } from "@cos-tool-bot/shared";
+import { isForumTopicId, type AiConfigStored, type BotWithStatus } from "@cos-tool-bot/shared";
 import { zValidator } from "@hono/zod-validator";
 import { and, asc, count, eq, ilike } from "drizzle-orm";
 import { Hono, type Context } from "hono";
@@ -29,7 +29,18 @@ import {
   MemoryLegacyCleanup,
   MEMORY_DUPLICATE_BATCH_MAX,
 } from "../services/memory-legacy-cleanup.js";
-import { AiConfigPatchError, absorbAiConfigPatch } from "../services/ai-config-patch.js";
+import {
+  AiConfigPatchError,
+  absorbAiConfigPatch,
+  groupsWithNewlyIgnoredTopics,
+} from "../services/ai-config-patch.js";
+import {
+  IgnoredTopicCleanup,
+  retireCompactions,
+  TopicNotIgnoredError,
+  type TopicDataReport,
+  type TopicDataScope,
+} from "../services/ignored-topic-cleanup.js";
 import {
   aiConfigRevision,
   hasActiveApiKey,
@@ -227,6 +238,26 @@ const skillConfigSchema = z
       });
     }
   });
+
+async function topicDataResponse(
+  c: Context<{ Variables: AuthVariables }>,
+  operation: (scope: TopicDataScope) => Promise<TopicDataReport>,
+) {
+  if (!ownerOrAdmin.has(c.get("authMember").role))
+    return c.json({ ok: false as const, error: "Forbidden" }, 403);
+  const botId = c.req.param("botId");
+  const chatId = Number(c.req.param("chatId"));
+  const topicId = Number(c.req.param("topicId"));
+  if (!botId || !Number.isSafeInteger(chatId) || chatId >= 0 || !isForumTopicId(topicId))
+    return c.json({ ok: false as const, error: "Invalid group or topic ID" }, 400);
+  try {
+    return c.json({ ok: true as const, data: await operation({ botId, chatId, topicId }) });
+  } catch (error) {
+    if (error instanceof TopicNotIgnoredError)
+      return c.json({ ok: false as const, error: error.message }, 409);
+    throw error;
+  }
+}
 
 function canManageAiSelection(role: string): boolean {
   return ownerOrAdmin.has(role);
@@ -872,6 +903,10 @@ export function botsRoutes(
             message: "Administrator access required to configure memory review",
           });
 
+        const newlyIgnoredGroups = groupsWithNewlyIgnoredTopics(bot.aiConfig, updatedAiConfig);
+        const ignoredTopicsChanged =
+          newlyIgnoredGroups.length > 0 ||
+          groupsWithNewlyIgnoredTopics(updatedAiConfig, bot.aiConfig ?? updatedAiConfig).length > 0;
         const saveConfig = (client: Pick<Database, "update">) =>
           client
             .update(bots)
@@ -891,6 +926,13 @@ export function botsRoutes(
                 set: { groupImpressionsSince: changedAt },
               });
             await saveConfig(tx);
+            await retireCompactions(tx, botId, newlyIgnoredGroups);
+          });
+        } else if (newlyIgnoredGroups.length > 0) {
+          // The active compaction may already contain the topic, and it cannot be split.
+          await db.transaction(async (tx) => {
+            await saveConfig(tx);
+            await retireCompactions(tx, botId, newlyIgnoredGroups);
           });
         } else {
           await saveConfig(db);
@@ -899,6 +941,7 @@ export function botsRoutes(
           kind: "saved" as const,
           aiConfig: updatedAiConfig,
           revision: aiConfigRevision(changedAt),
+          ignoredTopicsChanged,
         };
       });
 
@@ -917,6 +960,9 @@ export function botsRoutes(
         );
       }
 
+      // Before anything below can fail: running replies must not reach a topic ignored just now.
+      if (saveResult.ignoredTopicsChanged)
+        botPool.applyIgnoredTopics(botId, saveResult.aiConfig.groupOverrides);
       botPool.invalidateGitHubCredentials(botId);
 
       if (
@@ -1126,6 +1172,12 @@ export function botsRoutes(
       }
       return c.json({ ok: true as const });
     })
+    .get("/:botId/groups/:chatId/ignored-topics/:topicId/data", async (c) =>
+      topicDataResponse(c, (scope) => new IgnoredTopicCleanup(db).preview(scope)),
+    )
+    .delete("/:botId/groups/:chatId/ignored-topics/:topicId/data", async (c) =>
+      topicDataResponse(c, (scope) => new IgnoredTopicCleanup(db).run(scope)),
+    )
     .delete("/:botId/conversations", async (c) => {
       const botId = c.req.param("botId");
       const store = botPool.getConversationStore();

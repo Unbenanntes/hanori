@@ -1,5 +1,5 @@
 import { tokenUsage } from "@cos-tool-bot/database";
-import type { TokenUsageRecord } from "@cos-tool-bot/shared";
+import { IgnoredForumTopics, type TokenUsageRecord } from "@cos-tool-bot/shared";
 import type { ChatSummaryService } from "../chat-summary-service.js";
 import { assembleAiReply } from "./ai-reply.js";
 import { createRuntimeDiagnostics } from "./diagnostics.js";
@@ -113,6 +113,10 @@ export async function assembleBotRuntime(
       telegramObservation: services.telegramObservation,
       miniAppUrl,
       cosInside,
+      // Read from the Bot row, not the AI runtime: it applies with AI turned off as well.
+      ignoredTopics: new IgnoredForumTopics(bot.aiConfig?.groupOverrides),
+      lookupMessageTopic: (chatId, messageId) =>
+        services.conversationStore.findMessageTopic(botId, chatId, messageId),
       harness: services.harnessService?.claimBot({
         id: botId,
         name: bot.name,

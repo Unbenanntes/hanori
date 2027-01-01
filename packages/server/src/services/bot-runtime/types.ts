@@ -48,7 +48,10 @@ export type ChatAiSelectionPort = Pick<
 >;
 
 export interface BotRuntimeInput {
-  bot: Pick<typeof bots.$inferSelect, "id" | "name" | "adminChatIds" | "cosInsideConfig">;
+  bot: Pick<
+    typeof bots.$inferSelect,
+    "id" | "name" | "adminChatIds" | "aiConfig" | "cosInsideConfig"
+  >;
   token: string;
   aiRuntime: AiConfigRuntime | null;
   dbLogger: DbLogger;

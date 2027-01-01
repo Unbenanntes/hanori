@@ -38,6 +38,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { escapeLike, rrfMerge } from "../utils/search.js";
+import { outsideIgnoredTopics, storedForumTopicId } from "./ignored-topic-filter.js";
 
 class CompactionConflictError extends Error {}
 
@@ -449,6 +450,26 @@ export class ConversationStore {
     return rows.length > 0;
   }
 
+  /** Forum topic of a stored Telegram message, or undefined when no row proves it. */
+  async findMessageTopic(
+    botId: string,
+    chatId: number,
+    messageId: number,
+  ): Promise<number | undefined> {
+    const [row] = await this.db
+      .select({ topicId: storedForumTopicId() })
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.botId, botId),
+          eq(conversationMessages.chatId, chatId),
+          sql`${conversationMessages.meta}->>'tgMessageId' = ${String(messageId)}`,
+        ),
+      )
+      .limit(1);
+    return row?.topicId == null ? undefined : Number(row.topicId);
+  }
+
   async updateOwnMessage(
     botId: string,
     chatId: number,
@@ -679,6 +700,7 @@ export class ConversationStore {
           eq(conversationMessages.botId, botId),
           eq(conversationMessages.chatId, chatId),
           inArray(conversationMessages.role, ["user", "assistant", "context"]),
+          outsideIgnoredTopics(botId),
         ];
         if (excludeSourceKey) {
           conditions.push(
@@ -791,6 +813,7 @@ export class ConversationStore {
           inArray(conversationMessages.role, ["user", "assistant", "context"]),
           historyBoundary,
           threadCondition,
+          outsideIgnoredTopics(botId),
           excludeSourceKey
             ? or(
                 isNull(conversationMessages.sourceKey),
@@ -840,6 +863,7 @@ export class ConversationStore {
           eq(conversationMessages.role, "user"),
           ne(conversationMessages.chatId, excludeChatId),
           isNotNull(conversationMessages.userAuthoredContent),
+          outsideIgnoredTopics(botId),
           beforeId === undefined ? undefined : lte(conversationMessages.id, beforeId),
         ),
       )
@@ -914,6 +938,7 @@ export class ConversationStore {
           eq(conversationMessages.botId, botId),
           eq(conversationMessages.chatId, chatId),
           gt(historyOrderId, active?.cursorId ?? 0),
+          outsideIgnoredTopics(botId),
         ),
       );
     return Number(result?.total ?? 0);
@@ -937,6 +962,7 @@ export class ConversationStore {
             eq(conversationMessages.botId, botId),
             eq(conversationMessages.chatId, chatId),
             gt(historyOrderId, oldCursorId),
+            outsideIgnoredTopics(botId),
           ),
         )
         .orderBy(desc(historyOrderId), desc(conversationMessages.id))
@@ -988,6 +1014,7 @@ export class ConversationStore {
           eq(conversationMessages.chatId, chatId),
           gt(historyOrderId, oldCursorId),
           upperOrderId === undefined ? undefined : lt(historyOrderId, upperOrderId),
+          outsideIgnoredTopics(botId),
         ),
       )
       .orderBy(asc(historyOrderId), asc(conversationMessages.id))
@@ -1119,6 +1146,8 @@ export class ConversationStore {
               eq(conversationMessages.chatId, params.chatId),
               gt(historyOrderId, params.oldCursorId),
               lte(historyOrderId, params.newCursorId),
+              // A topic ignored since the batch was read makes the row sets differ: conflict.
+              outsideIgnoredTopics(params.botId),
             ),
           )
           .orderBy(asc(conversationMessages.id))
@@ -1295,6 +1324,7 @@ export class ConversationStore {
           .where(
             and(
               eq(conversationMessages.botId, botId),
+              outsideIgnoredTopics(botId),
               or(
                 ilike(conversationMessages.userName, `%${escapeLike(normalizedSearch)}%`),
                 searchChatId === undefined
@@ -1306,6 +1336,7 @@ export class ConversationStore {
       : null;
     const conversationScope = and(
       eq(conversationMessages.botId, botId),
+      outsideIgnoredTopics(botId),
       matchingChatIds === null ? undefined : inArray(conversationMessages.chatId, matchingChatIds),
     );
 
@@ -1372,7 +1403,7 @@ export class ConversationStore {
     }>(
       sql`select distinct on (chat_id) chat_id, left(content, 200) as content, role, user_name
           from ${conversationMessages}
-          where ${and(eq(conversationMessages.botId, botId), inArray(conversationMessages.chatId, chatIds))}
+          where ${and(eq(conversationMessages.botId, botId), inArray(conversationMessages.chatId, chatIds), outsideIgnoredTopics(botId))}
           order by chat_id, id desc`,
     );
     const lastMessageMap = new Map(lastMessages.map((m) => [Number(m.chat_id), m]));
@@ -1624,19 +1655,21 @@ export class ConversationStore {
 
   async getConversationMessages(botId: string, chatId: number, page: number, limit: number) {
     const offset = (page - 1) * limit;
+    const scope = and(
+      eq(conversationMessages.botId, botId),
+      eq(conversationMessages.chatId, chatId),
+      outsideIgnoredTopics(botId),
+    );
 
     const [messages, [totalResult]] = await Promise.all([
       this.db
         .select()
         .from(conversationMessages)
-        .where(and(eq(conversationMessages.botId, botId), eq(conversationMessages.chatId, chatId)))
+        .where(scope)
         .orderBy(desc(conversationMessages.id))
         .limit(limit)
         .offset(offset),
-      this.db
-        .select({ total: count() })
-        .from(conversationMessages)
-        .where(and(eq(conversationMessages.botId, botId), eq(conversationMessages.chatId, chatId))),
+      this.db.select({ total: count() }).from(conversationMessages).where(scope),
     ]);
 
     return {
@@ -1686,7 +1719,7 @@ export class ConversationStore {
     const limit = params.limit ?? 20;
 
     const buildBaseConditions = () => {
-      const conditions = [eq(conversationMessages.botId, botId)];
+      const conditions = [eq(conversationMessages.botId, botId), outsideIgnoredTopics(botId)];
       if (params.chatId !== undefined) {
         conditions.push(eq(conversationMessages.chatId, params.chatId));
       }

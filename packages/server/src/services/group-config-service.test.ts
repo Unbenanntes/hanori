@@ -87,6 +87,7 @@ describe("mergeGroupOverride", () => {
         whitelisted: false,
         systemPrompt: "private prompt",
         imageGenerationEnabled: true,
+        ignoredTopicIds: [20],
         triggerConfig: { mentionBot: true, replyToBot: true },
         maxContextMessages: 20,
       },
@@ -105,6 +106,7 @@ describe("mergeGroupOverride", () => {
       whitelisted: false,
       systemPrompt: "private prompt",
       imageGenerationEnabled: true,
+      ignoredTopicIds: [20],
       triggerConfig: { mentionBot: false, replyToBot: true },
       maxContextMessages: 40,
     });

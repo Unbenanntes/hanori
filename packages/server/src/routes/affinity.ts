@@ -2,7 +2,12 @@ import path from "node:path";
 import { formatAffinitySection } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import { bots, peopleProfiles, telegramChats } from "@cos-tool-bot/database";
-import { getAffinityCgMilestoneMeta, resolveAffinityConfig } from "@cos-tool-bot/shared";
+import {
+  GENERAL_FORUM_TOPIC_ID,
+  getAffinityCgMilestoneMeta,
+  IgnoredForumTopics,
+  resolveAffinityConfig,
+} from "@cos-tool-bot/shared";
 import { zValidator } from "@hono/zod-validator";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
@@ -434,6 +439,18 @@ export function affinityRoutes(
         const { targetChatId } = c.req.valid("json");
         const deliverChatId = targetChatId ?? telegramId;
         const isGroupTarget = deliverChatId < 0;
+        // This route posts without the Bot runtime, and without a topic that means "General".
+        if (
+          new IgnoredForumTopics(bot.aiConfig?.groupOverrides).ignores(
+            deliverChatId,
+            GENERAL_FORUM_TOPIC_ID,
+          )
+        ) {
+          return c.json(
+            { ok: false as const, error: "The General topic of this group is ignored" },
+            409,
+          );
+        }
 
         const [profile] = await db
           .select({

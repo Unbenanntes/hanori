@@ -32,6 +32,7 @@ describe.runIf(Boolean(databaseUrl))("task history PostgreSQL isolation", () => 
   async function fixture<T>(run: (db: Pick<Database, "select" | "execute">) => Promise<T>) {
     return connection.db.transaction(async (db) => {
       // Temp tables shadow public tables only on this transaction's connection.
+      await db.execute(sql`CREATE TEMP TABLE bots (id uuid, ai_config json) ON COMMIT DROP`);
       await db.execute(
         sql`CREATE TEMP TABLE conversation_messages (id serial, bot_id uuid, chat_id bigint, role text, content text, user_authored_content text, user_id bigint, user_name text, meta json, created_at timestamp) ON COMMIT DROP`,
       );

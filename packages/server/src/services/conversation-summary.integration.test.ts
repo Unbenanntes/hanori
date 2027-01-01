@@ -27,6 +27,7 @@ describe.skipIf(!url)("conversation summary PostgreSQL integration", () => {
     store = new ConversationStore(connection.db as Database);
     await client.unsafe(`CREATE SCHEMA "${namespace}"`);
     await client.unsafe(`
+      CREATE TABLE bots (id uuid PRIMARY KEY, ai_config json);
       CREATE TABLE conversation_messages (
         id serial PRIMARY KEY,
         bot_id uuid NOT NULL,
