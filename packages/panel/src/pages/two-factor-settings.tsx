@@ -66,6 +66,7 @@ export function TwoFactorSettings({
     if (action === "enable") {
       const { data, error: failure } = await authClient.twoFactor.enable({ password });
       if (failure) return setError(twoFactorErrorMessage(t, failure));
+      if (data.method !== "totp") return setError(t("errors.operationFailed"));
       const qr = await QRCode.toDataURL(data.totpURI, { width: 200, margin: 2 });
       const secret = new URL(data.totpURI).searchParams.get("secret") ?? "";
       return goTo({ name: "setup", qr, secret, backupCodes: data.backupCodes });

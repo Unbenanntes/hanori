@@ -271,6 +271,7 @@ test("turns on two-factor authentication after a confirmed code and shows the ba
     .mockResolvedValueOnce({ data: null, error: { code: "INVALID_PASSWORD" } })
     .mockResolvedValueOnce({
       data: {
+        method: "totp",
         totpURI: "otpauth://totp/Hanori:owner%40example.test?secret=JBSWY3DPEHPK3PXP&issuer=Hanori",
         backupCodes: ["aaaaa-11111", "bbbbb-22222"],
       },
