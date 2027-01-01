@@ -421,7 +421,7 @@ export function BotFilesPage() {
   }, [botId, newFileName, currentPath, loadFiles, loadFile]);
 
   const initTemplates = useCallback(async () => {
-    if (!botId) return;
+    if (!botId || !confirm(t("files.restoreTemplatesConfirm"))) return;
     setInitializing(true);
     try {
       const res = await client.api.bots[":botId"]["files-init"].$post({
@@ -436,7 +436,7 @@ export function BotFilesPage() {
     } finally {
       setInitializing(false);
     }
-  }, [botId, loadFiles]);
+  }, [botId, loadFiles, t]);
 
   const toggleInjectable = useCallback(
     async (fileName: string) => {

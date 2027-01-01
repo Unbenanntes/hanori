@@ -34,6 +34,8 @@ export const botData = {
     moreActions: "More file actions",
     downloadCurrentFolder: "Download current folder",
     restoreTemplates: "Restore templates",
+    restoreTemplatesConfirm:
+      "This creates the default files that are missing from the workspace. Existing files are not overwritten:\n\n• IDENTITY.md: who the bot is and its background\n• SOUL.md: personality, tone and speaking style\n• NOTES.md: notes the bot keeps during chats\n\nIDENTITY.md and SOUL.md are part of the system prompt by default. New files contain placeholder text, so replace it soon or it may affect the bot's replies.\n\nContinue?",
     promptFiles: "Prompt files",
     exceededLimit: "(limit exceeded)",
     workspace: "Workspace",
