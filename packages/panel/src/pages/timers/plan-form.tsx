@@ -4,14 +4,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { TaskAgentFields } from "@/pages/bots/ai-settings/sections/task-agent-fields";
 import { client } from "@/lib/client";
-import type {
-  AgentExecutionConfig,
-  ScheduledTaskPlan,
-  ScheduledTaskRecord,
-  TaskSchedule,
+import {
+  DEFAULT_SCHEDULED_TASK_MESSAGES,
+  type AgentExecutionConfig,
+  type ScheduledTaskPlan,
+  type ScheduledTaskRecord,
+  type ScheduledTaskTopic,
+  type TaskSchedule,
 } from "@cos-tool-bot/shared";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { TaskTopicsField } from "./task-topics-field";
 
 export interface TaskPlanInput {
   botId: string;
@@ -46,7 +49,22 @@ export function TaskPlanForm({
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
   const [scope, setScope] = useState(initial?.dataScope.kind ?? "none");
   const [lookback, setLookback] = useState(String(initial?.dataScope.lookbackHours ?? 24));
-  const [maxMessages, setMaxMessages] = useState(String(initial?.dataScope.maxMessages ?? 100));
+  const [maxMessages, setMaxMessages] = useState(
+    String(
+      initial?.dataScope.maxMessages ??
+        (initial?.dataScope.kind === "chat" ? DEFAULT_SCHEDULED_TASK_MESSAGES : 100),
+    ),
+  );
+  const initialTopics = initial?.dataScope.topics;
+  const [topicMode, setTopicMode] = useState<"source" | "selected" | "all">(
+    initialTopics?.mode ?? "source",
+  );
+  const [topics, setTopics] = useState<ScheduledTaskTopic[]>(
+    initialTopics?.mode === "selected" ? initialTopics.items : [],
+  );
+  const [ignoredByChat, setIgnoredByChat] = useState<Record<string, number[]>>({});
+  const [topicError, setTopicError] = useState("");
+  const ignoredTopicIds = ignoredByChat[chatId] ?? [];
   const [destination, setDestination] = useState(String(initial?.destination.chatId ?? ""));
   const [destinationThread, setDestinationThread] = useState(
     String(initial?.destination.threadId ?? ""),
@@ -92,6 +110,7 @@ export function TaskPlanForm({
     setConfigError("");
     setAgents([]);
     setProviders([]);
+    setIgnoredByChat({});
     void (async () => {
       try {
         const response = await client.api.bots[":botId"]["ai-config"].$get({ param: { botId } });
@@ -101,6 +120,14 @@ export function TaskPlanForm({
         if (active) {
           setAgents(Object.keys(json.data.agentToolsConfig?.agents ?? {}));
           setProviders(json.data.providers ?? []);
+          setIgnoredByChat(
+            Object.fromEntries(
+              Object.entries(json.data.groupOverrides ?? {}).map(([chat, override]) => [
+                chat,
+                override.ignoredTopicIds ?? [],
+              ]),
+            ),
+          );
         }
       } catch (error) {
         if (active) setConfigError(error instanceof Error ? error.message : String(error));
@@ -123,6 +150,18 @@ export function TaskPlanForm({
       className="space-y-5"
       onSubmit={(event) => {
         event.preventDefault();
+        const selecting = scope === "chat" && topicMode === "selected";
+        const problem = !selecting
+          ? ""
+          : topics.length === 0
+            ? t("scheduledTasks.topics.required")
+            : topics.some(({ id: topicId }) => ignoredTopicIds.includes(topicId))
+              ? t("scheduledTasks.topics.removeIgnored")
+              : topics.length > Number(maxMessages)
+                ? t("scheduledTasks.topics.limitTooSmall", { count: topics.length })
+                : "";
+        setTopicError(problem);
+        if (problem) return;
         const start = new Date(startsAt).toISOString();
         const [hour, minute] = time.split(":").map(Number);
         const nextSchedule: TaskSchedule =
@@ -153,6 +192,14 @@ export function TaskPlanForm({
                     kind: "chat",
                     lookbackHours: Number(lookback),
                     maxMessages: Number(maxMessages),
+                    ...(topicMode === "source"
+                      ? {}
+                      : {
+                          topics:
+                            topicMode === "all"
+                              ? { mode: "all" as const }
+                              : { mode: "selected" as const, items: topics },
+                        }),
                   },
             destination: {
               chatId: Number(destination || chatId),
@@ -374,6 +421,47 @@ export function TaskPlanForm({
           </>
         )}
       </div>
+      {scope === "chat" && (
+        <div className="space-y-3 rounded-lg border p-4">
+          {field(
+            "topicScope",
+            <Select
+              id={`${id}-topicScope`}
+              value={topicMode}
+              onChange={(e) => {
+                setTopicMode(e.target.value as typeof topicMode);
+                setTopicError("");
+              }}
+            >
+              {(["source", "selected", "all"] as const).map((value) => (
+                <option key={value} value={value}>
+                  {t(`scheduledTasks.topics.mode.${value}`)}
+                </option>
+              ))}
+            </Select>,
+          )}
+          <p className="text-muted-foreground text-xs">
+            {t(`scheduledTasks.topics.modeHelp.${topicMode}`)}
+          </p>
+          {topicMode === "selected" && (
+            <TaskTopicsField
+              chatId={Number(chatId)}
+              topics={topics}
+              ignoredTopicIds={ignoredTopicIds}
+              onChange={(next) => {
+                setTopics(next);
+                setTopicError("");
+              }}
+            />
+          )}
+          {topicError && (
+            <p role="alert" className="text-destructive text-sm">
+              {topicError}
+            </p>
+          )}
+          <p className="text-muted-foreground text-xs">{t("scheduledTasks.historyNotice")}</p>
+        </div>
+      )}
       {field(
         "agent",
         <Select id={`${id}-agent`} value={agentName} onChange={(e) => setAgentName(e.target.value)}>

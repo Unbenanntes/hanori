@@ -145,6 +145,42 @@ describe.runIf(Boolean(url))("scoped summary real database and model boundary", 
       expect(model.generate).toHaveBeenCalledTimes(callsBefore);
     });
   });
+  it("keeps topics apart in the model input and reports each of them", async () => {
+    model.generate.mockReset().mockResolvedValue({ text: "summary", usage: {} });
+    await fixture(async (db) => {
+      await db.execute(sql`DELETE FROM conversation_messages`);
+      for (const [topic, count] of [
+        [7, 400],
+        [8, 3],
+      ] as const)
+        await db.execute(
+          sql`INSERT INTO conversation_messages(bot_id,chat_id,role,content,user_id,user_name,meta,created_at) SELECT ${botId},-1,'user','text ' || ${topic}::text || '-' || n,1,'Fixture',json_build_object('threadId',${topic}::int),'2026-01-01 12:00:00' FROM generate_series(1,${count}::int) n`,
+        );
+      const result = await new SummaryRunner(db, logger, key, async () => config).run({
+        ...options,
+        topics: [{ id: 7, name: "Busy" }, { id: 8 }, { id: 9, name: "Quiet" }],
+        window: { ...options.window, limit: 10 },
+        originalMessagesOnly: true,
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        messageCount: 10,
+        coverage: {
+          topics: [
+            { topicId: 7, label: "Busy", returnedCount: 7, truncated: true },
+            { topicId: 8, label: "话题 8", returnedCount: 3, truncated: false },
+            { topicId: 9, label: "Quiet", returnedCount: 0, truncated: false },
+          ],
+        },
+      });
+      const [system, user] = model.generate.mock.calls[0]![0].messages;
+      expect(user.content).toMatch(
+        /^【话题：Busy（ID 7）】[^【]*text 7-400[^【]*【话题：话题 8（ID 8）】[^【]*text 8-3[^【]*$/,
+      );
+      expect(system.content).toContain("Quiet（ID 9）：读取 0 条");
+      expect(system.content).toContain("不要猜测");
+    });
+  });
   it.each(["reserve", "model"])(
     "propagates cancellation at %s and refunds without a successful summary",
     async (stage) => {

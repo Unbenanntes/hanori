@@ -5,7 +5,7 @@ import { ConversationStore } from "./conversation-store.js";
 import { backfillMissingEmbeddings } from "./embedding-backfill.js";
 import { lockConsolidationInputs, MemoryConsolidator } from "./memory-consolidator.js";
 import { QuoteSourceStore } from "./quote-source-store.js";
-import { readScopedHistory } from "./scoped-history.js";
+import { readScopedHistory, readTopicHistory } from "./scoped-history.js";
 
 const BOT = "00000000-0000-4000-8000-000000000001";
 const window = { since: new Date(0), until: new Date(1), limit: 10 };
@@ -30,6 +30,10 @@ describe("queries that read history", () => {
     [
       "summaries",
       (db) => readScopedHistory(db, { botId: BOT, chatId: -100, threadId: 20 }, window),
+    ],
+    [
+      "task history of several topics",
+      (db) => readTopicHistory(db, { botId: BOT, chatId: -100, topics: "all" }, window),
     ],
     [
       "memory consolidation",

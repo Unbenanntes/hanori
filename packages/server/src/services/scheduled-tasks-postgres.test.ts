@@ -52,7 +52,7 @@ describe.runIf(Boolean(url))("scheduled task PostgreSQL migration and manual cla
       throw Error("Requires isolated local _test database");
     conn = createDb(url!);
     await conn.db.transaction(async (tx) => {
-      await tx.execute(sql`CREATE TABLE bots (id uuid PRIMARY KEY)`);
+      await tx.execute(sql`CREATE TABLE bots (id uuid PRIMARY KEY, ai_config json)`);
       await tx.execute(sql`INSERT INTO bots(id) VALUES (${botId})`);
       await migrate("0072_illegal_loa", tx);
       await migrate("0073_next_hercules", tx);
@@ -82,6 +82,34 @@ describe.runIf(Boolean(url))("scheduled task PostgreSQL migration and manual cla
     const task = await s.propose(actor, plan);
     return s.decide(actor, { id: task.id, version: 1, action: "approve" });
   }
+  it("checks the topic scope against the saved settings and keeps it with each run", async () => {
+    const overrides = { groupOverrides: { [actor.chatId]: { ignoredTopicIds: [20] } } };
+    await conn.db.execute(
+      sql`UPDATE bots SET ai_config = ${JSON.stringify(overrides)}::json WHERE id = ${botId}`,
+    );
+    const topicPlan = (ids: number[]): ScheduledTaskPlan => ({
+      ...plan,
+      dataScope: {
+        kind: "chat",
+        topics: { mode: "selected", items: ids.map((id) => ({ id, name: `Topic ${id}` })) },
+      },
+    });
+    const reads = [{ id: 30, name: "Topic 30", returnedCount: 2, truncated: false }];
+    const s = service(async (_task, _plan, { onTopicReads }) => {
+      onTopicReads!(reads);
+      return { output: "done", agent: {} };
+    });
+    await expect(s.propose(actor, topicPlan([20, 30]))).rejects.toThrow("topic 20");
+    const task = await s.propose(actor, topicPlan([30]));
+    await s.decide(actor, { id: task.id, version: 1, action: "approve" });
+    await s.runNow(actor, task.id);
+    await s.close();
+    expect((await service().get(actor, task.id))?.activePlan).toEqual(topicPlan([30]));
+    expect((await s.runs(actor, task.id))[0]?.plan).toEqual({
+      ...topicPlan([30]),
+      topicReads: reads,
+    });
+  });
   it("keeps historical trials distinguishable and adds empty receipts", async () => {
     const [run] = await conn.db
       .select()

@@ -2,15 +2,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { client } from "@/lib/client";
+import { DEFAULT_SCHEDULED_TASK_MESSAGES } from "@cos-tool-bot/shared";
 import type {
-  ScheduledTaskPlan,
   ScheduledTaskRecord,
   ScheduledTaskRun,
+  ScheduledTaskRunPlan,
 } from "@cos-tool-bot/shared";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { TaskPlanForm, type TaskPlanInput } from "./plan-form";
+import { topicText } from "./task-topics-field";
 
 async function result<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -33,7 +35,7 @@ export function BotScheduledTasksPage() {
   const { botId } = useParams<{ botId: string }>();
   return <ScheduledTasksPanel key={botId} botId={botId} />;
 }
-function PlanSummary({ plan }: { plan: ScheduledTaskPlan }) {
+function PlanSummary({ plan }: { plan: ScheduledTaskRunPlan }) {
   const { t } = useTranslation("admin");
   const schedule = plan.schedule;
   return (
@@ -73,10 +75,20 @@ function PlanSummary({ plan }: { plan: ScheduledTaskPlan }) {
                 : "scheduledTasks.chatHistory",
             )}
             {plan.dataScope.kind === "chat"
-              ? ` · ${plan.dataScope.lookbackHours ?? 24}h · ${plan.dataScope.maxMessages ?? 100}`
+              ? ` · ${plan.dataScope.lookbackHours ?? 24}h · ${plan.dataScope.maxMessages ?? DEFAULT_SCHEDULED_TASK_MESSAGES}`
               : ""}
           </dd>
         </div>
+        {plan.dataScope.kind === "chat" && (
+          <div>
+            <dt className="inline font-medium">{t("scheduledTasks.topicScope")}: </dt>
+            <dd className="inline break-words">
+              {plan.dataScope.topics?.mode === "selected"
+                ? plan.dataScope.topics.items.map((topic) => topicText(t, topic)).join(", ")
+                : t(`scheduledTasks.topics.mode.${plan.dataScope.topics?.mode ?? "source"}`)}
+            </dd>
+          </div>
+        )}
         <div>
           <dt className="inline font-medium">{t("scheduledTasks.agent")}: </dt>
           <dd className="inline">
@@ -85,6 +97,32 @@ function PlanSummary({ plan }: { plan: ScheduledTaskPlan }) {
           </dd>
         </div>
       </dl>
+      {plan.topicReads && (
+        <div className="text-muted-foreground">
+          <p className="font-medium">{t("scheduledTasks.topics.reads")}</p>
+          {plan.topicReads.length === 0 ? (
+            <p>{t("scheduledTasks.topics.noneRead")}</p>
+          ) : (
+            <ul className="list-disc pl-5">
+              {plan.topicReads.map((topic) => (
+                <li key={topic.id} className="break-words">
+                  {topicText(t, topic)}:{" "}
+                  {topic.ignored
+                    ? t("scheduledTasks.topics.skipped")
+                    : topic.returnedCount === undefined
+                      ? t("scheduledTasks.topics.notRead")
+                      : t(
+                          topic.truncated
+                            ? "scheduledTasks.topics.readTruncated"
+                            : "scheduledTasks.topics.read",
+                          { count: topic.returnedCount },
+                        )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <details>
         <summary className="cursor-pointer text-xs">{t("scheduledTasks.snapshot")}</summary>
         <pre className="bg-muted mt-2 max-h-64 overflow-auto rounded p-3 text-xs">

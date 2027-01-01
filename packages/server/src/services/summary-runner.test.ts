@@ -3,6 +3,7 @@ import { countTokens } from "gpt-tokenizer";
 import { describe, expect, it } from "vitest";
 import {
   chunkSummaryMessages,
+  chunkTopicMessages,
   formatSummaryErrorDetail,
   newestRowsToChronological,
   SUMMARY_INPUT_TOKEN_BUDGET,
@@ -52,6 +53,25 @@ describe("summary source selection", () => {
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks.every((chunk) => countTokens(chunk) <= 100)).toBe(true);
     expect(chunks.join("")).toContain("FINAL_TAIL");
+  });
+
+  it("names the topic at the start of every piece, also across chunks", () => {
+    const message = (content: string) => ({ userName: "User", content, meta: null });
+    const chunks = chunkTopicMessages(
+      [
+        { topicId: 2, label: "Small", messages: [message("first")] },
+        { topicId: 3, label: "话题 3", messages: [] },
+        { topicId: 4, label: "Large", messages: [message("long content ".repeat(300) + "TAIL")] },
+      ],
+      -100,
+      200,
+    );
+    expect(chunks.length).toBeGreaterThan(2);
+    expect(chunks.every((chunk) => countTokens(chunk) <= 200)).toBe(true);
+    expect(chunks[0]).toContain("【话题：Small（ID 2）】");
+    for (const chunk of chunks.slice(1)) expect(chunk).toMatch(/^【话题：Large（ID 4）】/);
+    expect(chunks.at(-1)).toContain("TAIL");
+    expect(chunks.join("")).not.toContain("话题 3");
   });
 
   it("keeps the production input budget bounded", () => {

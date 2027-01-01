@@ -12,6 +12,11 @@ export function isForumTopicId(value: unknown): value is number {
   );
 }
 
+/** Never invents a name: a topic without one is shown by its ID. */
+export function forumTopicLabel(topic: { id: number; name?: string }): string {
+  return topic.name ?? `话题 ${topic.id}`;
+}
+
 export type ForumTopicReference =
   | {
       ok: true;

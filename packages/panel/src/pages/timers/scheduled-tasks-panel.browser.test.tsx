@@ -272,3 +272,49 @@ test("lets an administrator cancel an expired proposal that was never approved",
   await expect.element(deleteButton()).toBeEnabled();
   confirm.mockRestore();
 });
+
+test("shows which topics a plan reads and what a run read from each", async () => {
+  await i18n.changeLanguage("en");
+  await page.viewport(390, 844);
+  const topics = {
+    mode: "selected" as const,
+    items: [{ id: 30, name: "News" }, { id: 31 }, { id: 32 }, { id: 33 }],
+  };
+  const multi = { ...plan, dataScope: { ...plan.dataScope, topics } };
+  runs = [
+    {
+      ...failed,
+      plan: {
+        ...multi,
+        topicReads: [
+          { id: 30, name: "News", returnedCount: 97, truncated: true },
+          { id: 31, returnedCount: 0, truncated: false },
+          { id: 32 },
+          { id: 33, ignored: true },
+        ],
+      },
+    },
+  ];
+  current = {
+    ...current,
+    activePlan: multi,
+    pendingPlan: { ...plan, dataScope: { kind: "chat", topics: { mode: "all" } } },
+    pendingVersion: 2,
+    expiresAt: "2099-01-01T00:00:00Z",
+  };
+  render(<ScheduledTasksPanel botId="bot-a" />);
+  await expect.element(page.getByText("News (ID 30), Topic 31, Topic 32, Topic 33")).toBeVisible();
+  await expect.element(page.getByText("All topics", { exact: true })).toBeVisible();
+  // The pending plan names no limit, so the one that runs use is shown.
+  await expect.element(page.getByText("· 24h · 500")).toBeVisible();
+  await page.getByRole("button", { name: "Execution history" }).click();
+  await page.getByText("Scheduled run").click();
+  for (const text of [
+    "News (ID 30): messages: 97; older ones did not fit the limit",
+    "Topic 31: messages: 0",
+    "Topic 32: not read",
+    "Topic 33: ignored, skipped in this run",
+  ])
+    await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+});

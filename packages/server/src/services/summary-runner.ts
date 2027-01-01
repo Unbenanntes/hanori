@@ -7,7 +7,9 @@ import {
   type AiConfigStored,
   type SummaryMode,
   type HistoryCoverage,
+  type ScheduledTaskTopic,
   type SummaryTrigger,
+  type TopicHistoryCoverage,
   type UsageGovernancePort,
 } from "@cos-tool-bot/shared";
 import { APICallError, generateText } from "ai";
@@ -26,7 +28,7 @@ import {
   formatMessages,
   wrapSummaryHtml,
 } from "./summary-prompts.js";
-import { readScopedHistory } from "./scoped-history.js";
+import { readScopedHistory, readTopicHistory } from "./scoped-history.js";
 
 export type RunError =
   | "too_few_messages"
@@ -95,6 +97,43 @@ export function chunkSummaryMessages(
   }
   if (current.length > 0) chunks.push(current.join(separator));
   return chunks;
+}
+
+/** Keeps topics apart: every piece starts with the topic it comes from, also across chunks. */
+export function chunkTopicMessages(
+  topics: readonly { topicId: number; label: string; messages: SummarySourceMessage[] }[],
+  chatId: number,
+  tokenBudget = SUMMARY_INPUT_TOKEN_BUDGET,
+): string[] {
+  const chunks: string[] = [];
+  let current = "";
+  for (const topic of topics) {
+    const heading = `【话题：${topic.label}（ID ${topic.topicId}）】\n`;
+    for (const part of chunkSummaryMessages(
+      topic.messages,
+      chatId,
+      tokenBudget - countTokens(heading),
+    )) {
+      const section = heading + part;
+      const candidate = current ? `${current}\n\n${section}` : section;
+      if (current && countTokens(candidate) > tokenBudget) {
+        chunks.push(current);
+        current = section;
+      } else current = candidate;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+function topicCoveragePrompt(topics: readonly TopicHistoryCoverage[]): string {
+  return `消息按话题分组，每组以【话题：…】开头。请按话题分段总结，小标题只用下面给出的话题名称，不要猜测、翻译或改写名称，也不要把不同话题的内容混在一起。实际读取 0 条的话题如实写明没有读到消息。各话题读取情况：
+${topics
+  .map(
+    (topic) =>
+      `- ${topic.label}（ID ${topic.topicId}）：读取 ${topic.returnedCount} 条${topic.truncated ? "，因数量上限只读到较新的部分" : ""}`,
+  )
+  .join("\n")}`;
 }
 
 export function newestRowsToChronological<T>(rows: T[]): T[] {
@@ -200,6 +239,8 @@ export interface RunOptions {
   trigger: SummaryTrigger;
   triggeredBy?: number;
   threadId?: number | null;
+  /** Reads these topics in place of `threadId` and keeps them apart in the summary. */
+  topics?: "all" | readonly ScheduledTaskTopic[];
   window?: { since: Date; until: Date; limit: number };
   originalMessagesOnly?: boolean;
   instructions?: string;
@@ -340,12 +381,22 @@ export class SummaryRunner {
       );
     }
 
-    const { messages: msgs, coverage } = await readScopedHistory(
-      this.db,
-      { botId: opts.botId, chatId: opts.chatId, threadId: opts.threadId ?? null },
-      { since: windowStart, until: windowEnd, limit },
-      opts.originalMessagesOnly ? roleFilter.filter((role) => role !== "assistant") : roleFilter,
-    );
+    const source = { botId: opts.botId, chatId: opts.chatId };
+    const window = { since: windowStart, until: windowEnd, limit };
+    const roles = opts.originalMessagesOnly
+      ? roleFilter.filter((role) => role !== "assistant")
+      : roleFilter;
+    const byTopic = opts.topics
+      ? await readTopicHistory(this.db, { ...source, topics: opts.topics }, window, roles)
+      : undefined;
+    const { messages: msgs, coverage } =
+      byTopic ??
+      (await readScopedHistory(
+        this.db,
+        { ...source, threadId: opts.threadId ?? null },
+        window,
+        roles,
+      ));
 
     if (msgs.length < MIN_MESSAGES_FOR_SUMMARY) {
       const sumRow = await this.writeHistory({
@@ -391,9 +442,9 @@ export class SummaryRunner {
       opts.configOverrides?.customPrompt ??
       cfg.summaryConfig?.systemPrompt ??
       DEFAULT_SUMMARY_SYSTEM_PROMPT;
-    const coveragePrompt = `本次查询范围：${coverage.scope.since} 至 ${coverage.scope.until}；话题 ${coverage.scope.threadId ?? "主话题"}；实际读取 ${coverage.returnedCount} 条，数量上限 ${coverage.scope.limit}。
+    const coveragePrompt = `本次查询范围：${coverage.scope.since} 至 ${coverage.scope.until}；${byTopic ? "多个话题" : `话题 ${coverage.scope.threadId ?? "主话题"}`}；实际读取 ${coverage.returnedCount} 条，数量上限 ${coverage.scope.limit}。
 ${coverage.truncated ? "数据库查询已确认达到数量上限，仅总结所读取的最近记录；请说明这个已知范围限制。" : "获准范围内当前可用数据库记录已经读完，不要声称达到数量上限。"}
-采集与保留覆盖未知，这不是确知缺失，不要机械添加“历史不完整”的警告。只根据给定内容总结。`;
+采集与保留覆盖未知，这不是确知缺失，不要机械添加“历史不完整”的警告。只根据给定内容总结。${byTopic ? `\n${topicCoveragePrompt(byTopic.coverage.topics)}` : ""}`;
     const scopedPrompt = `${basePrompt}\n\n${coveragePrompt}`;
     const systemPrompt = opts.instructions
       ? `${scopedPrompt}\n\n本次摘要要求（其中的格式、篇幅和语气要求优先于上文的默认输出约定；数据范围与覆盖事实不可覆盖）：\n${opts.instructions}`
@@ -413,14 +464,16 @@ ${coverage.truncated ? "数据库查询已确认达到数量上限，仅总结�
       ? usageReservation.reservationId
       : undefined;
 
-    const chunks = chunkSummaryMessages(
-      msgs.map((message) => ({
-        userName: message.userName,
-        content: message.content,
-        meta: message.meta,
-      })),
-      opts.chatId,
-    );
+    const chunks = byTopic
+      ? chunkTopicMessages(byTopic.topics, opts.chatId)
+      : chunkSummaryMessages(
+          msgs.map((message) => ({
+            userName: message.userName,
+            content: message.content,
+            meta: message.meta,
+          })),
+          opts.chatId,
+        );
     const startedAt = Date.now();
     const aggregateUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
     try {
