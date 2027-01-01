@@ -36,9 +36,17 @@ test("shared declarations survive slow source loading and a clean rebuild", asyn
     for (let attempt = 0; attempt < 2; attempt++) {
       await rm(join(shared, "dist"), { recursive: true, force: true });
       await exec("pnpm", ["build"], { cwd: shared, timeout: 30_000 });
-      for (const entry of ["index", "file-validation", "file-reader", "rss", "mcp", "skills"])
+      for (const entry of [
+        "index",
+        "file-validation",
+        "file-reader",
+        "outbound-http",
+        "rss",
+        "mcp",
+        "skills",
+      ])
         expect(await readFile(join(shared, `dist/${entry}.d.ts`), "utf8")).not.toBe("");
-      for (const entry of ["index", "file-validation", "file-reader"]) {
+      for (const entry of ["index", "file-validation", "file-reader", "outbound-http"]) {
         expect(await readFile(join(shared, `dist/${entry}.js`), "utf8")).not.toBe("");
         expect(
           JSON.parse(await readFile(join(shared, `dist/${entry}.js.map`), "utf8")).version,

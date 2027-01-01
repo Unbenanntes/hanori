@@ -30,10 +30,14 @@ export function FeedList({
     setAdding(true);
     setError(null);
     try {
-      await client.api.bots[":botId"].rss.collections[":id"].feeds.$post({
+      const res = await client.api.bots[":botId"].rss.collections[":id"].feeds.$post({
         param: { botId, id: String(collectionId) },
         json: { feedUrl },
       });
+      if (!res.ok) {
+        setError(t(res.status === 400 ? "rss.feedAddressRejected" : "rss.addFeedFailed"));
+        return;
+      }
       setFeedUrl("");
       setShowAdd(false);
       onChanged();

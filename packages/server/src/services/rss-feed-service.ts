@@ -1,10 +1,11 @@
 import { InFlightTasks } from "../utils/in-flight-tasks.js";
 import type { Database } from "@cos-tool-bot/database";
-import { rssCollections, rssFeeds, rssItems } from "@cos-tool-bot/database";
+import { bots, rssCollections, rssFeeds, rssItems } from "@cos-tool-bot/database";
 import type { RssCollectionRecord, RssFeedRecord, RssItemRecord } from "@cos-tool-bot/shared";
+import { assertOutboundUrlAllowed, OutboundRequestError } from "@cos-tool-bot/shared/outbound-http";
 import { and, desc, eq, isNotNull, isNull, lt, inArray, sql } from "drizzle-orm";
 import type { Logger } from "pino";
-import { fetchRssFeed } from "./rss-feed-fetch.js";
+import { fetchRssFeed, splitFeedCredentials } from "./rss-feed-fetch.js";
 import {
   buildDigestEventDescription,
   mapCollectionRecord,
@@ -17,6 +18,7 @@ import {
 const POLL_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 const DIGEST_CHECK_INTERVAL_MS = 60 * 1000; // 1 minute
 const MAX_CONCURRENT_FETCHES = 5;
+const ADDRESS_CHECK_TIMEOUT_MS = 5_000;
 const MAX_SUMMARY_LENGTH = 500;
 const CLEANUP_DAYS = 30;
 
@@ -162,9 +164,22 @@ export class RssFeedService {
     return results.reduce((sum, n) => sum + n, 0);
   }
 
+  /** A self-hosted feed source uses the same allowlist as the Bot's web tools. */
+  private async trustedPrivateHosts(collectionId: number): Promise<string[]> {
+    const [row] = await this.db
+      .select({ aiConfig: bots.aiConfig })
+      .from(rssCollections)
+      .innerJoin(bots, eq(rssCollections.botId, bots.id))
+      .where(eq(rssCollections.id, collectionId))
+      .limit(1);
+    return row?.aiConfig?.webToolsConfig?.trustedPrivateHosts ?? [];
+  }
+
   private async fetchFeed(feed: typeof rssFeeds.$inferSelect): Promise<number> {
     try {
-      const result = await fetchRssFeed(feed.feedUrl);
+      const result = await fetchRssFeed(feed.feedUrl, {
+        trustedPrivateHosts: await this.trustedPrivateHosts(feed.collectionId),
+      });
 
       const toInsert = result.items
         .map((item) => {
@@ -451,17 +466,24 @@ export class RssFeedService {
     signal?: AbortSignal,
   ): Promise<RssFeedRecord> {
     signal?.throwIfAborted();
+    const trustedPrivateHosts = await this.trustedPrivateHosts(collectionId);
     let feedTitle = title ?? feedUrl;
-    if (!title) {
-      try {
-        const parsed = await fetchRssFeed(feedUrl);
+    try {
+      if (title) {
+        await assertOutboundUrlAllowed(splitFeedCredentials(feedUrl).url, {
+          trustedPrivateHosts,
+          signal: AbortSignal.timeout(ADDRESS_CHECK_TIMEOUT_MS),
+        });
+      } else {
+        const parsed = await fetchRssFeed(feedUrl, { trustedPrivateHosts });
         feedTitle = parsed.title ?? feedUrl;
-      } catch {
-        // Use URL as fallback title
       }
+    } catch (error) {
+      if (error instanceof OutboundRequestError && error.code === "blocked") throw error;
+      // A source that is temporarily unreachable can still be added, with its URL as the title.
     }
 
-    // rss-parser has no AbortSignal option; re-check after parsing before the insert.
+    // The fetch does not take the caller's signal; re-check before the insert.
     signal?.throwIfAborted();
     const [row] = await this.db
       .insert(rssFeeds)

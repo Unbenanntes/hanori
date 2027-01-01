@@ -3,6 +3,12 @@ import { DEFAULT_TIMEOUT_CONFIG } from "@cos-tool-bot/shared";
 import type { Tool } from "ai";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  assertOutboundUrlAllowed,
+  fetchOutbound,
+  readResponsePrefix,
+} from "@cos-tool-bot/shared/outbound-http";
+import { readBoundedImage } from "../utils/read-bounded-image.js";
 import { zodToAiSchema } from "./utils.js";
 import {
   hasWebRendererPrerequisites,
@@ -129,54 +135,6 @@ function createSearchProvider(config: NonNullable<WebToolsConfig["search"]>): Se
       if (!config.baseURL) throw new Error("Custom search requires baseURL");
       return new CustomSearchProvider(config.baseURL, config.apiKey);
   }
-}
-
-function normalizeHostname(hostname: string): string {
-  return hostname.replace(/^\[|\]$/g, "").toLowerCase();
-}
-
-function isTrustedPrivateHost(hostname: string, trustedHosts: string[]): boolean {
-  const normalized = normalizeHostname(hostname);
-  return trustedHosts.some((entry) => {
-    const rule = normalizeHostname(entry.trim());
-    if (!rule) return false;
-    return rule.startsWith("*.")
-      ? normalized.endsWith(rule.slice(1)) && normalized !== rule.slice(2)
-      : normalized === rule;
-  });
-}
-
-export function isWebpageUrlBlocked(urlStr: string, trustedHosts: string[] = []): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(urlStr);
-  } catch {
-    return true; // Reject unparseable URLs
-  }
-
-  // Only allow http(s)
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return true;
-
-  const hostname = normalizeHostname(parsed.hostname);
-  const trusted = isTrustedPrivateHost(hostname, trustedHosts);
-
-  if (hostname === "metadata.google.internal") return true;
-  if (hostname === "localhost" || hostname === "::1") return !trusted;
-
-  // Block private/reserved IP ranges
-  const ipv4Match = hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (ipv4Match) {
-    const [, a, b] = ipv4Match.map(Number) as [number, number, number, number, number];
-    if (a === 169 && b === 254) return true;
-    if (a === 10 || a === 127 || (a === 172 && b! >= 16 && b! <= 31)) return !trusted;
-    if (a === 192 && b === 168) return !trusted;
-    if (a === 0) return true;
-  }
-
-  if (hostname.startsWith("fe80:") || hostname === "fd00:ec2::254") return true;
-  if (hostname.includes(":")) return !trusted;
-
-  return false;
 }
 
 // --- HTML content extraction ---
@@ -327,6 +285,19 @@ export function detectChallengePage(text: string): boolean {
   );
 }
 
+/**
+ * Checks where the URL points before handing it over. The renderer resolves the name again and
+ * follows redirects itself. Hosted renderers run outside this network, but a self-hosted Crawl4AI
+ * or Firecrawl shares the Bot's Docker network and needs its own egress rules to stay out of it.
+ */
+function checkRendererTarget(
+  url: string,
+  trustedPrivateHosts: string[],
+  signal: AbortSignal,
+): Promise<string> {
+  return assertOutboundUrlAllowed(url, { trustedPrivateHosts, signal });
+}
+
 async function renderPageViaProvider(
   url: string,
   renderer: NonNullable<WebToolsConfig["renderer"]>,
@@ -334,9 +305,6 @@ async function renderPageViaProvider(
 ): Promise<CachedWebpage> {
   if (renderer.provider === "none") {
     throw new Error("Web renderer is disabled");
-  }
-  if (isWebpageUrlBlocked(url, trustedHosts)) {
-    throw new Error("Access to this private/internal URL is not configured");
   }
 
   const provider = renderer.provider;
@@ -350,6 +318,8 @@ async function renderPageViaProvider(
   const authHeaders: Record<string, string> = renderer.apiKey
     ? { Authorization: `Bearer ${renderer.apiKey}` }
     : {};
+  const signal = AbortSignal.timeout(timeoutMs);
+  const target = await checkRendererTarget(url, trustedHosts, signal);
 
   consumeRendererQuota(renderer);
 
@@ -363,8 +333,8 @@ async function renderPageViaProvider(
       {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({ url }),
-        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify({ url: target }),
+        signal,
       },
     );
     if (!res.ok) throw new Error(`Cloudflare Browser Rendering error: HTTP ${res.status}`);
@@ -394,8 +364,8 @@ async function renderPageViaProvider(
     const res = await fetch(`${baseURL}/crawl`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders },
-      body: JSON.stringify({ urls: [url] }),
-      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({ urls: [target] }),
+      signal,
     });
     if (!res.ok) throw new Error(`Crawl4AI error: HTTP ${res.status}`);
     const data = (await res.json()) as {
@@ -425,8 +395,8 @@ async function renderPageViaProvider(
     const res = await fetch(`${baseURL}/v1/scrape`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders },
-      body: JSON.stringify({ url, formats: ["markdown"] }),
-      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({ url: target, formats: ["markdown"] }),
+      signal,
     });
     if (!res.ok) throw new Error(`Firecrawl error: HTTP ${res.status}`);
     const data = (await res.json()) as {
@@ -444,9 +414,9 @@ async function renderPageViaProvider(
   }
 
   // Jina Reader (https://r.jina.ai/<url>)
-  const res = await fetch(`${baseURL}/${url}`, {
+  const res = await fetch(`${baseURL}/${target}`, {
     headers: { Accept: "text/markdown, text/plain", ...authHeaders },
-    signal: AbortSignal.timeout(timeoutMs),
+    signal,
   });
   if (!res.ok) throw new Error(`Jina Reader error: HTTP ${res.status}`);
   const raw = (await res.text()).trim().slice(0, MAX_CACHED_TEXT_LENGTH);
@@ -479,31 +449,34 @@ async function fetchFullPageContent(
   renderer?: WebToolsConfig["renderer"],
   forceRender = false,
 ): Promise<CachedWebpage> {
-  if (isWebpageUrlBlocked(url, trustedHosts)) {
-    throw new Error("Access to this private/internal URL is not configured");
-  }
-
   const rendererActive = hasWebRendererPrerequisites(renderer);
   if (rendererActive && (forceRender || renderer?.mode === "always")) {
     return renderPageViaProvider(url, renderer!, trustedHosts);
   }
 
-  const res = await fetch(url, {
+  const res = await fetchOutbound(url, {
+    trustedPrivateHosts: trustedHosts,
     headers: {
       "User-Agent": "Mozilla/5.0 (compatible; Hanori/1.0)",
       Accept: "text/html,application/xhtml+xml,text/markdown;q=0.9,text/plain;q=0.9,*/*;q=0.8",
     },
     signal: AbortSignal.timeout(timeoutMs ?? DEFAULT_TIMEOUT_CONFIG.fetchPageMs),
   });
-  if (!res.ok) throw new Error(`Fetch failed: HTTP ${res.status}`);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`Fetch failed: HTTP ${res.status}`);
+  }
 
   const contentLength = Number(res.headers.get("content-length") || 0);
   if (contentLength > MAX_HTML_SIZE) {
+    await res.body?.cancel();
     throw new Error(`Page too large: ${contentLength} bytes (max ${MAX_HTML_SIZE})`);
   }
 
   const contentType = res.headers.get("content-type") ?? "";
-  const raw = (await res.text()).slice(0, MAX_HTML_SIZE);
+  const { bytes, truncated } = await readResponsePrefix(res, MAX_HTML_SIZE);
+  // `stream` drops a character split by the size limit.
+  const raw = new TextDecoder().decode(bytes, { stream: truncated });
 
   if (isPlainTextSource(url, contentType)) {
     const firstHeading = raw.match(/^#\s+(.+)$/m)?.[1]?.trim();
@@ -636,9 +609,6 @@ async function captureWebpageScreenshot(
   renderer: NonNullable<WebToolsConfig["renderer"]>,
   trustedHosts: string[] = [],
 ): Promise<WebVisionImage> {
-  if (isWebpageUrlBlocked(url, trustedHosts)) {
-    throw new Error("Access to this private/internal URL is not configured");
-  }
   if (!hasWebScreenshotPrerequisites(renderer)) {
     throw new Error("Screenshot renderer is not configured");
   }
@@ -659,6 +629,8 @@ async function captureWebpageScreenshot(
     ? { Authorization: `Bearer ${renderer.apiKey}` }
     : {};
   const dims = SCREENSHOT_VIEWPORTS[viewport];
+  const signal = AbortSignal.timeout(timeoutMs);
+  const target = await checkRendererTarget(url, trustedHosts, signal);
 
   consumeRendererQuota(renderer);
 
@@ -673,7 +645,7 @@ async function captureWebpageScreenshot(
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
-          url,
+          url: target,
           viewport: dims,
           screenshotOptions: {
             type: "jpeg",
@@ -681,7 +653,7 @@ async function captureWebpageScreenshot(
             fullPage,
           },
         }),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       },
     );
     if (!res.ok) {
@@ -705,8 +677,8 @@ async function captureWebpageScreenshot(
     const res = await fetch(`${baseURL}/crawl`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders },
-      body: JSON.stringify({ urls: [url], screenshot: true }),
-      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({ urls: [target], screenshot: true }),
+      signal,
     });
     if (!res.ok) throw new Error(`Crawl4AI screenshot error: HTTP ${res.status}`);
     const data = (await res.json()) as {
@@ -723,25 +695,25 @@ async function captureWebpageScreenshot(
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders },
     body: JSON.stringify({
-      url,
+      url: target,
       formats: [fullPage ? "screenshot@fullPage" : "screenshot"],
       mobile: viewport === "mobile",
     }),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal,
   });
   if (!res.ok) throw new Error(`Firecrawl screenshot error: HTTP ${res.status}`);
   const data = (await res.json()) as { data?: { screenshot?: string } };
   const raw = data.data?.screenshot;
   if (!raw) throw new Error("Firecrawl returned no screenshot");
   if (/^https?:\/\//i.test(raw)) {
-    const imgRes = await fetch(raw, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!imgRes.ok)
-      throw new Error(`Failed to download Firecrawl screenshot: HTTP ${imgRes.status}`);
+    const imgRes = await fetchOutbound(raw, { trustedPrivateHosts: trustedHosts, signal });
     const contentType = (imgRes.headers.get("content-type") || "image/png").split(";")[0]!.trim();
-    const buf = new Uint8Array(await imgRes.arrayBuffer());
-    if (buf.byteLength === 0 || buf.byteLength > MAX_SCREENSHOT_BYTES) {
-      throw new Error(`Invalid Firecrawl screenshot size: ${buf.byteLength} bytes`);
-    }
+    const buf = await readBoundedImage(
+      imgRes,
+      MAX_SCREENSHOT_BYTES,
+      "Firecrawl screenshot exceeds size limit",
+    );
+    if (buf.byteLength === 0) throw new Error("Empty screenshot response");
     return { url, viewport, fullPage, data: buf, mediaType: contentType };
   }
   const decoded = decodeBase64Image(raw, "image/png");

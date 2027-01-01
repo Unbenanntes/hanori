@@ -1,8 +1,29 @@
-import Parser from "rss-parser";
 import type { Database } from "@cos-tool-bot/database";
 import type { Logger } from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OutboundRequestError } from "@cos-tool-bot/shared/outbound-http";
+import { fetchRssFeed } from "./rss-feed-fetch.js";
 import { RssFeedService } from "./rss-feed-service.js";
+
+vi.mock("./rss-feed-fetch.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./rss-feed-fetch.js")>()),
+  fetchRssFeed: vi.fn(),
+}));
+
+/** The query that reads the Bot's trusted private hosts. */
+const trustedHosts = (hosts?: string[]) => ({
+  select: () => ({
+    from: () => ({
+      innerJoin: () => ({
+        where: () => ({
+          limit: async () => [
+            { aiConfig: hosts ? { webToolsConfig: { trustedPrivateHosts: hosts } } : null },
+          ],
+        }),
+      }),
+    }),
+  }),
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -93,7 +114,7 @@ describe("RssFeedService Bot lifecycle", () => {
 
   it("does not insert a feed when cancellation arrives during URL parsing", async () => {
     const insert = vi.fn();
-    const db = { insert } as unknown as Database;
+    const db = { ...trustedHosts(), insert } as unknown as Database;
     const service = new RssFeedService(db, logger);
     let releaseParse!: (value: { title: string; items: [] }) => void;
     const parseResult = new Promise<{ title: string; items: [] }>((resolve) => {
@@ -103,11 +124,10 @@ describe("RssFeedService Bot lifecycle", () => {
     const didStartParsing = new Promise<void>((resolve) => {
       parsingStarted = resolve;
     });
-    const parseURL = vi.fn(() => {
+    vi.mocked(fetchRssFeed).mockImplementation((() => {
       parsingStarted();
       return parseResult;
-    });
-    vi.spyOn(Parser.prototype, "parseURL").mockImplementation(parseURL);
+    }) as never);
     const controller = new AbortController();
 
     const add = service.addFeed(
@@ -124,6 +144,35 @@ describe("RssFeedService Bot lifecycle", () => {
 
     await addResult;
     expect(insert).not.toHaveBeenCalled();
+  });
+
+  it("passes the Bot's trusted private hosts and does not save a blocked feed", async () => {
+    const insert = vi.fn();
+    const db = { ...trustedHosts(["rss.home.arpa"]), insert } as unknown as Database;
+    const service = new RssFeedService(db, logger);
+    vi.mocked(fetchRssFeed).mockRejectedValue(new OutboundRequestError("blocked"));
+    await expect(service.addFeed(COLLECTION.id, "http://10.1.2.3/feed")).rejects.toThrow(
+      "not allowed",
+    );
+    expect(fetchRssFeed).toHaveBeenCalledWith("http://10.1.2.3/feed", {
+      trustedPrivateHosts: ["rss.home.arpa"],
+    });
+    // A custom title skips the fetch, but not the check.
+    await expect(
+      service.addFeed(COLLECTION.id, "http://10.1.2.3/feed", "Custom title"),
+    ).rejects.toThrow("not allowed");
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it("still adds a feed that is only temporarily unreachable", async () => {
+    const values = vi.fn((row: Record<string, unknown>) => ({
+      returning: async () => [{ id: 1, ...row, lastFetchAt: null, createdAt: new Date() }],
+    }));
+    const db = { ...trustedHosts(), insert: () => ({ values }) } as unknown as Database;
+    vi.mocked(fetchRssFeed).mockRejectedValue(new OutboundRequestError("failed"));
+    await expect(
+      new RssFeedService(db, logger).addFeed(COLLECTION.id, "https://feeds.example/rss"),
+    ).resolves.toMatchObject({ title: "https://feeds.example/rss" });
   });
 });
 

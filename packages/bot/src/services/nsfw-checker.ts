@@ -5,8 +5,8 @@ import {
   type ImageSafetyResult,
   type NsfwScores,
 } from "@cos-tool-bot/shared";
+import { fetchOutbound } from "@cos-tool-bot/shared/outbound-http";
 import sharp from "sharp";
-import { isWebpageUrlBlocked } from "../tools/web.js";
 
 export type { NsfwScores };
 export type NsfwCheckResult = ImageSafetyResult;
@@ -56,27 +56,15 @@ export class NsfwChecker {
     this.log = config.logger ?? (() => {});
   }
   async openImageUrl(url: string, signal?: AbortSignal): Promise<Response> {
-    const deadline = signal ?? this.deadline();
-    let current = new URL(url);
-    for (let redirects = 0; redirects <= 3; redirects++) {
-      if (current.username || current.password || isWebpageUrlBlocked(current.href)) {
-        throw new Error("Image URL is not allowed for NSFW detection");
-      }
-      const response = await fetch(current, { signal: deadline, redirect: "manual" });
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        await response.body?.cancel();
-        if (!location || redirects === 3) throw new Error("Invalid image redirect");
-        current = new URL(location, current);
-        continue;
-      }
-      if (!response.ok || !response.body) {
-        await response.body?.cancel();
-        throw new Error(`Image download failed: HTTP ${response.status}`);
-      }
-      return response;
+    const response = await fetchOutbound(url, {
+      signal: signal ?? this.deadline(),
+      maxRedirects: 3,
+    });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      throw new Error(`Image download failed: HTTP ${response.status}`);
     }
-    throw new Error("Too many image redirects");
+    return response;
   }
   async readImageUrl(url: string, signal?: AbortSignal): Promise<Uint8Array> {
     return readBoundedImage(await this.openImageUrl(url, this.deadline(signal)));

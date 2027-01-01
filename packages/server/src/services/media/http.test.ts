@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
 import {
-  isPublicMediaAddress,
   downloadMediaFile,
   MediaHttpError,
   readMediaDocument,
@@ -521,58 +520,6 @@ describe("bounded ASR POST transport", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe("media HTTP public-address policy", () => {
-  it.each([
-    "0.1.2.3",
-    "10.1.2.3",
-    "100.64.0.1",
-    "100.127.255.254",
-    "127.0.0.1",
-    "169.254.169.254",
-    "172.16.0.1",
-    "172.31.255.254",
-    "192.0.0.192",
-    "192.0.2.1",
-    "192.88.99.1",
-    "192.168.1.1",
-    "198.18.0.1",
-    "198.19.255.254",
-    "198.51.100.1",
-    "203.0.113.1",
-    "224.0.0.1",
-    "255.255.255.255",
-    "168.63.129.16",
-    "::",
-    "::1",
-    "::ffff:127.0.0.1",
-    "::ffff:8.8.8.8",
-    "64:ff9b::a00:1",
-    "2001::1",
-    "2001:db8::1",
-    "2002:7f00:1::1",
-    "fc00::1",
-    "fd00:ec2::254",
-    "fe80::1",
-    "fe80::1%en0",
-    "ff02::1",
-    "3fff::1",
-    "not-an-address",
-  ])("blocks special-use address %s", (address) => {
-    expect(isPublicMediaAddress(address)).toBe(false);
-  });
-
-  it.each([
-    "8.8.8.8",
-    "1.1.1.1",
-    "100.128.0.1",
-    "172.32.0.1",
-    "2606:4700:4700::1111",
-    "2001:4860:4860::8888",
-  ])("accepts public address %s", (address) => {
-    expect(isPublicMediaAddress(address)).toBe(true);
   });
 });
 

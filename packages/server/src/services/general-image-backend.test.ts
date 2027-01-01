@@ -96,7 +96,7 @@ describe("BotConfiguredGeneralImageBackend artifact safety", () => {
         botId: "00000000-0000-4000-8000-000000000017",
         prompt: "a lighthouse",
       }),
-    ).rejects.toThrow("resolves to a private address");
+    ).rejects.toThrow("not allowed");
 
     expect(lookupMock).toHaveBeenCalledWith("cdn.example.test", {
       all: true,
@@ -119,7 +119,7 @@ describe("BotConfiguredGeneralImageBackend artifact safety", () => {
         botId: "00000000-0000-4000-8000-000000000017",
         prompt: "a lighthouse",
       }),
-    ).rejects.toThrow("resolves to a private address");
+    ).rejects.toThrow("not allowed");
   });
 });
 

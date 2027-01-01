@@ -7,12 +7,13 @@ import { bodyLimit } from "hono/body-limit";
 import { gunzipSync, gzipSync } from "node:zlib";
 import superjson from "superjson";
 import { z } from "zod";
+import { ownerOrAdmin, type AuthVariables } from "../middleware/better-auth.js";
 import { DataTransferService } from "../services/data-transfer.js";
 
 export function dataTransferRoutes(db: Database, encryptionKey: string) {
   const service = new DataTransferService(db, encryptionKey);
 
-  return new Hono()
+  return new Hono<{ Variables: AuthVariables }>()
     .get("/:botId/export/stats", async (c) => {
       const botId = c.req.param("botId");
       const [bot] = await db
@@ -99,7 +100,9 @@ export function dataTransferRoutes(db: Database, encryptionKey: string) {
           body = superjson.parse<ExportPayload>(text);
         }
 
-        const result = await service.importData(body);
+        const result = await service.importData(body, {
+          keepTrustedPrivateHosts: ownerOrAdmin.has(c.get("authMember").role),
+        });
         const resBody = superjson.stringify({ ok: true as const, data: result });
         return c.body(resBody, 200, { "Content-Type": "application/superjson" });
       } catch (err) {

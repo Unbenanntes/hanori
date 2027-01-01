@@ -1,5 +1,10 @@
 import type { ArtworkToolsConfig, TimeoutConfig } from "@cos-tool-bot/shared";
 import { DEFAULT_TIMEOUT_CONFIG } from "@cos-tool-bot/shared";
+import {
+  fetchOutbound,
+  OutboundRequestError,
+  readResponsePrefix,
+} from "@cos-tool-bot/shared/outbound-http";
 import type { Tool } from "ai";
 import { tool } from "ai";
 import { InputFile } from "grammy";
@@ -7,8 +12,8 @@ import type { Api } from "grammy";
 import type { InputMediaPhoto } from "grammy/types";
 import { z } from "zod";
 import type { OnceGuardContext } from "../utils.js";
+import { readBoundedImage } from "../../utils/read-bounded-image.js";
 import { wrapOnce, zodToAiSchema } from "../utils.js";
-import { isWebpageUrlBlocked } from "../web.js";
 import { matchProvider, getSupportedPlatforms } from "./registry.js";
 import type { ArtworkInfo } from "./types.js";
 
@@ -17,6 +22,7 @@ export { getSupportedPlatforms } from "./registry.js";
 const MAX_VISION_IMAGES_PER_CALL = 2;
 const MAX_VISION_IMAGES_PER_TURN = 4;
 const MAX_VISION_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_SEND_IMAGE_BYTES = 20 * 1024 * 1024;
 const ALLOWED_IMAGE_MEDIA_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 export interface ArtworkVisionImage {
@@ -176,15 +182,11 @@ export function createArtworkTools(options: ArtworkToolsOptions): Record<string,
             if (abortSignal?.aborted) break;
             const img = info.images[idx]!;
             const imgUrl = use_original ? img.originalUrl : img.thumbnailUrl || img.originalUrl;
-            if (isWebpageUrlBlocked(imgUrl)) {
-              skipped.push({ index: idx, reason: "blocked_url" });
-              continue;
-            }
             try {
               const signal = abortSignal
                 ? AbortSignal.any([abortSignal, AbortSignal.timeout(imageDownloadMs)])
                 : AbortSignal.timeout(imageDownloadMs);
-              const res = await fetch(imgUrl, {
+              const res = await fetchOutbound(imgUrl, {
                 headers: {
                   ...headers,
                   "User-Agent":
@@ -193,6 +195,7 @@ export function createArtworkTools(options: ArtworkToolsOptions): Record<string,
                 signal,
               });
               if (!res.ok) {
+                await res.body?.cancel();
                 skipped.push({ index: idx, reason: `http_${res.status}` });
                 continue;
               }
@@ -203,13 +206,11 @@ export function createArtworkTools(options: ArtworkToolsOptions): Record<string,
               const mediaType = ALLOWED_IMAGE_MEDIA_TYPES.has(rawContentType)
                 ? rawContentType
                 : "image/jpeg";
-              const declaredLen = Number(res.headers.get("content-length") || 0);
-              if (declaredLen > MAX_VISION_IMAGE_BYTES) {
-                skipped.push({ index: idx, reason: "too_large" });
-                continue;
-              }
-              const data = new Uint8Array(await res.arrayBuffer());
-              if (data.byteLength === 0 || data.byteLength > MAX_VISION_IMAGE_BYTES) {
+              const { bytes: data, truncated } = await readResponsePrefix(
+                res,
+                MAX_VISION_IMAGE_BYTES,
+              );
+              if (data.byteLength === 0 || truncated) {
                 skipped.push({ index: idx, reason: "too_large" });
                 continue;
               }
@@ -221,8 +222,9 @@ export function createArtworkTools(options: ArtworkToolsOptions): Record<string,
                 mediaType,
               });
               viewedImagesCount++;
-            } catch {
-              skipped.push({ index: idx, reason: "download_failed" });
+            } catch (error) {
+              const blocked = error instanceof OutboundRequestError && error.code === "blocked";
+              skipped.push({ index: idx, reason: blocked ? "blocked_url" : "download_failed" });
             }
           }
 
@@ -299,7 +301,7 @@ export function createArtworkTools(options: ArtworkToolsOptions): Record<string,
           // Helper: get image source (Buffer via fetch or URL string)
           const getImageSource = async (url: string) => {
             if (headers) {
-              const res = await fetch(url, {
+              const res = await fetchOutbound(url, {
                 headers: {
                   ...headers,
                   "User-Agent":
@@ -307,8 +309,11 @@ export function createArtworkTools(options: ArtworkToolsOptions): Record<string,
                 },
                 signal: AbortSignal.timeout(imageDownloadMs),
               });
-              if (!res.ok) throw new Error(`Failed to download image: HTTP ${res.status}`);
-              const buffer = Buffer.from(await res.arrayBuffer());
+              const buffer = await readBoundedImage(
+                res,
+                MAX_SEND_IMAGE_BYTES,
+                "Image exceeds size limit",
+              );
               return new InputFile(buffer, "image.jpg");
             }
             return url;

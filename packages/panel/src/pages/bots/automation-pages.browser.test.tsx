@@ -5,6 +5,7 @@ import { render } from "vitest-browser-react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { BotRssPage } from "./rss";
+import { FeedList } from "./rss-feed-list";
 import { BotSummaryPage } from "./summary";
 
 const collection = {
@@ -221,4 +222,19 @@ test("keeps dialog edges usable and only dismisses clicks outside its bounds", a
   );
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(view).toHaveFocus();
+});
+
+test("keeps the form open and explains a rejected feed address", async () => {
+  const onChanged = vi.fn();
+  vi.spyOn(window, "fetch").mockResolvedValue(
+    Response.json({ ok: false, error: "Access to this address is not allowed" }, { status: 400 }),
+  );
+  await render(<FeedList botId="test-id" collectionId={1} feeds={[]} onChanged={onChanged} />);
+  await userEvent.click(page.getByRole("button", { name: i18n.t("bots:rss.addFeed") }));
+  const input = page.getByPlaceholder(i18n.t("bots:rss.feedUrlPlaceholder"));
+  await userEvent.fill(input, "http://rss.home.arpa/feed");
+  await userEvent.click(page.getByRole("button", { name: i18n.t("common:common.add") }));
+  await expect.element(page.getByText(i18n.t("bots:rss.feedAddressRejected"))).toBeVisible();
+  await expect.element(input).toHaveValue("http://rss.home.arpa/feed");
+  expect(onChanged).not.toHaveBeenCalled();
 });

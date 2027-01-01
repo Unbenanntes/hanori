@@ -20,10 +20,16 @@
       "browser": null,
       "development": "./src/file-reader.ts",
       "default": "./dist/file-reader.js"
+    },
+    "./outbound-http": {
+      "types": "./src/outbound-http.ts",
+      "browser": null,
+      "development": "./src/outbound-http.ts",
+      "default": "./dist/outbound-http.js"
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/file-validation.ts src/file-reader.ts --format esm --no-dts --sourcemap && tsc -p tsconfig.build.json",
+    "build": "tsdown src/index.ts src/file-validation.ts src/file-reader.ts src/outbound-http.ts --format esm --no-dts --sourcemap && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -2,6 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createArtworkTools, type ArtworkVisionImage } from "./index.js";
 import * as registry from "./registry.js";
 
+vi.mock("@cos-tool-bot/shared/outbound-http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@cos-tool-bot/shared/outbound-http")>()),
+  fetchOutbound: (url: string, init: RequestInit) => fetch(url, init),
+}));
+
 describe("view_artwork_images (#45)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -48,12 +53,12 @@ describe("view_artwork_images (#45)", () => {
       postId: "12345",
     });
 
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      headers: new Headers({ "content-type": "image/jpeg", "content-length": "4" }),
-      arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
-    }));
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(new Uint8Array([1, 2, 3, 4]), {
+          headers: { "content-type": "image/jpeg", "content-length": "4" },
+        }),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const captured: ArtworkVisionImage[] = [];
@@ -96,5 +101,42 @@ describe("view_artwork_images (#45)", () => {
         headers: expect.objectContaining({ Referer: "https://www.pixiv.net/" }),
       }),
     );
+  });
+
+  it("does not download images from addresses that are not public", async () => {
+    const image = { originalUrl: "http://10.1.2.3/1.jpg", thumbnailUrl: "http://10.1.2.3/1.jpg" };
+    vi.spyOn(registry, "matchProvider").mockReturnValue({
+      provider: {
+        name: "pixiv",
+        getImageHeaders: () => ({ Referer: "https://www.pixiv.net/" }),
+        fetch: async () => ({
+          platform: "pixiv",
+          postUrl: "https://www.pixiv.net/artworks/1",
+          images: [image],
+          tags: [],
+        }),
+      } as never,
+      postId: "1",
+    });
+    const actual = await vi.importActual<typeof import("@cos-tool-bot/shared/outbound-http")>(
+      "@cos-tool-bot/shared/outbound-http",
+    );
+    vi.stubGlobal("fetch", actual.fetchOutbound);
+    const sendPhoto = vi.fn();
+    const tools = createArtworkTools({
+      api: { sendPhoto } as never,
+      chatId: -1001,
+      recentBotMessageIds: [],
+      config: { enabled: true } as never,
+    });
+    const run = (name: string, args: unknown) =>
+      (tools[name]!.execute as (args: unknown, ctx: unknown) => Promise<Record<string, unknown>>)(
+        args,
+        { toolCallId: "call" },
+      );
+    const viewed = await run("view_artwork_images", { url: "https://www.pixiv.net/artworks/1" });
+    expect(viewed.skipped).toEqual([{ index: 0, reason: "blocked_url" }]);
+    expect((await run("send_artwork", {})).error).toContain("not allowed");
+    expect(sendPhoto).not.toHaveBeenCalled();
   });
 });

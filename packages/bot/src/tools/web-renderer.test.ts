@@ -7,6 +7,14 @@ import {
   resetWebRendererQuotaForTests,
 } from "./web.js";
 
+vi.mock("node:dns/promises", () => ({
+  lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
+}));
+vi.mock("@cos-tool-bot/shared/outbound-http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@cos-tool-bot/shared/outbound-http")>()),
+  fetchOutbound: (url: string, init: RequestInit) => fetch(url, init),
+}));
+
 describe("pluggable web renderer adapters (#33)", () => {
   afterEach(() => {
     resetWebRendererQuotaForTests();
@@ -28,13 +36,10 @@ describe("pluggable web renderer adapters (#33)", () => {
   it("auto-falls back to Crawl4AI on SPA shell pages and returns clean Markdown", async () => {
     const fetchMock = vi.fn(async (input: string) => {
       if (input === "https://podcast.example.com/ep42") {
-        return {
-          ok: true,
-          status: 200,
-          headers: new Headers({ "content-type": "text/html" }),
-          text: async () =>
-            '<html><body><div id="root"></div><noscript>Enable JavaScript</noscript></body></html>',
-        };
+        return new Response(
+          '<html><body><div id="root"></div><noscript>Enable JavaScript</noscript></body></html>',
+          { headers: { "content-type": "text/html" } },
+        );
       }
       if (input === "http://crawl4ai:11235/crawl") {
         return {
@@ -103,7 +108,7 @@ describe("pluggable web renderer adapters (#33)", () => {
     ) => Promise<{ renderedVia?: string; challengeDetected?: boolean; error?: string }>;
 
     const blocked = await exec({ url: "http://169.254.169.254/latest/meta-data" }, {});
-    expect(blocked.error).toContain("private/internal");
+    expect(blocked.error).toContain("not allowed");
     expect(fetchMock).not.toHaveBeenCalled();
 
     const challenged = await exec({ url: "https://protected.example.com" }, {});

@@ -1609,6 +1609,7 @@ export function BotAiSettingsPage() {
                     searchApiKey={webSearchApiKey}
                     imageApiKey={webImageApiKey}
                     rendererApiKey={webRendererApiKey}
+                    canManageTrustedHosts={canManageBot}
                     onSearchApiKeyChange={setWebSearchApiKey}
                     onImageApiKeyChange={setWebImageApiKey}
                     onRendererApiKeyChange={setWebRendererApiKey}

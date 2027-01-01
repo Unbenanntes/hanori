@@ -300,6 +300,8 @@ export const bots = {
     settings: "设置",
     addFeed: "添加订阅源",
     addFeedFailed: "添加订阅源失败",
+    feedAddressRejected:
+      "这个地址不允许访问。如果是自托管的订阅源，请先在「联网工具」里把它的主机加入可信内网主机。",
     removeFeedFailed: "移除订阅源失败",
     feedCount: "{{count}} 个订阅源",
     feedUrlPlaceholder: "RSS/Atom 订阅地址",

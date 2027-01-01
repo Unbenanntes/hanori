@@ -35,10 +35,10 @@ it.each(["timeout", "error", "redirect", "success"])(
     await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Missing test address");
-    const fetched = fetchRssFeed(
-      `http://127.0.0.1:${address.port}/${route}`,
-      route === "timeout" ? 150 : 2000,
-    );
+    const fetched = fetchRssFeed(`http://127.0.0.1:${address.port}/${route}`, {
+      timeoutMs: route === "timeout" ? 150 : 2000,
+      trustedPrivateHosts: ["127.0.0.1"],
+    });
     if (route === "timeout") await expect(fetched).rejects.toThrow("Request timed out after 150ms");
     else if (route === "error") await expect(fetched).rejects.toThrow("Status code 500");
     else
@@ -52,3 +52,40 @@ it.each(["timeout", "error", "redirect", "success"])(
     );
   },
 );
+
+it("does not connect to a private address that is not trusted", async () => {
+  let requests = 0;
+  server = createServer((_req, res) => {
+    requests++;
+    res.end();
+  });
+  await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing test address");
+  await expect(fetchRssFeed(`http://127.0.0.1:${address.port}/`)).rejects.toThrow("not allowed");
+  expect(requests).toBe(0);
+});
+
+it("sends feed credentials as a header, decodes the charset and keeps them off other hosts", async () => {
+  const seen: (string | undefined)[] = [];
+  server = createServer((req, res) => {
+    seen.push(req.headers.authorization);
+    if (req.url === "/private") {
+      const { port } = server!.address() as { port: number };
+      res.writeHead(302, { Location: `http://localhost:${port}/feed` }).end();
+      return;
+    }
+    res.writeHead(200, { "Content-Type": 'application/rss+xml; charset="gbk"' });
+    res.write('<rss version="2.0"><channel><title>');
+    res.write(Buffer.from([0xb2, 0xe2, 0xca, 0xd4]));
+    res.end("</title></channel></rss>");
+  });
+  await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  await expect(
+    fetchRssFeed(`http://reader:p%40ss@127.0.0.1:${port}/private`, {
+      trustedPrivateHosts: ["127.0.0.1", "localhost"],
+    }),
+  ).resolves.toMatchObject({ title: "测试" });
+  expect(seen).toEqual([`Basic ${Buffer.from("reader:p@ss").toString("base64")}`, undefined]);
+});
