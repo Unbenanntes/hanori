@@ -1002,7 +1002,7 @@ export function BotFilesPage() {
               </div>
             </div>
           ) : (
-            <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2">
+            <div className="text-muted-foreground flex h-full flex-1 flex-col items-center justify-center gap-2">
               <FolderOpen className="h-8 w-8 opacity-40" />
               <p className="text-sm">{t("files.selectToEdit")}</p>
             </div>

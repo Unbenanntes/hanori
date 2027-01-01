@@ -68,3 +68,32 @@ test("edits and saves a file with the bundled editor", async () => {
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await vi.waitFor(() => expect(saved).toEqual(['{ "first": 1 } ']));
 });
+
+test("centers the hint in the editor area while no file is open", async () => {
+  // Below 768px the editor area stays hidden until a file is open.
+  await page.viewport(1280, 900);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes("/files")
+        ? Response.json({ ok: true, files: [] })
+        : Response.json({ ok: true, data: { injectableFiles: [], maxTotalSize: 1 } }),
+    ),
+  );
+  await render(
+    <MemoryRouter initialEntries={["/bots/test-id/files"]}>
+      <Routes>
+        <Route path="/bots/:botId/files" element={<BotFilesPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  const hint = page.getByText("Select a file to edit");
+  await expect.element(hint).toBeVisible();
+  const center = (element: Element) => {
+    const { left, width } = element.getBoundingClientRect();
+    return left + width / 2;
+  };
+  const editorArea = hint.element().parentElement!.parentElement!;
+  expect(Math.abs(center(hint.element()) - center(editorArea))).toBeLessThan(1);
+});
