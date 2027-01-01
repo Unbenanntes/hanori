@@ -16,11 +16,13 @@ GitHub 不连接服务器：仓库里不存 SSH 密钥，服务器也不用为�
 
 按这个顺序做。设置 `DEPLOY_URL` 之前，`deploy.yml` 什么都不会做。
 
-1. 新建 environment `production`：Required reviewers 填负责批准的人，Deployment branches 只允许 `main`。
+1. 新建 environment `production`：Required reviewers 填负责批准的人，Deployment branches 只允许 `main`。管理员默认可以跳过批准，要禁止就取消勾选 Allow administrators to bypass configured protection rules。
 2. 给 `production` 分支加规则：禁止删除和强制推送，要求检查 `check` 通过。
 3. 在服务器上装好脚本（见下一节）。
 4. 新建仓库变量 `DEPLOY_URL`，值是面板地址，例如 `https://bot.example.com`。不要设置 `PRODUCTION_READY_URL`，那会启用 Dokploy 流程。
-5. 在 Actions 里手动运行一次 Deploy。镜像构建完成后，把 `hanori` 和 `hanori-quote-worker` 两个 package 改成 Public，再批准。
+5. 在 Actions 里手动运行一次 Deploy。镜像构建完成后，把 `hanori` 和 `hanori-quote-worker` 两个 package 改成 Public，再批准。可见性只能在网页上改，改成 Public 后不能再改回；组织需要先允许公开 package。
+
+之后每次合并到 `main` 都会自动构建，并停在批准这一步。在 Actions 里打开这次 Deploy，点 Review deployments 批准；不批准就不会上线。
 
 能写入 `production` 分支的人等于能在服务器上以 root 运行代码。批准步骤只约束这个 workflow，不约束直接推送。
 
@@ -61,6 +63,8 @@ systemctl enable --now hanori-deploy.timer
 更新时面板和 Bot 会中断十秒左右。旧备份不会自动删除。
 
 ## 常用命令
+
+以 root 运行；用普通用户登录时，在命令前加 `sudo`。
 
 ```bash
 journalctl -u hanori-deploy -n 100       # 查看更新记录

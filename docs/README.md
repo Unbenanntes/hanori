@@ -12,7 +12,7 @@
 
 ## 贡献者维护手册
 
-- [配置与初始化](SETUP.md)、[部署运维](DEPLOYMENT.md)和 [Dokploy 运维](DOKPLOY_DEPLOYMENT.md)记录仓库维护流程。
+- [配置与初始化](SETUP.md)、[部署运维](DEPLOYMENT.md)、[Dokploy 运维](DOKPLOY_DEPLOYMENT.md)和[预构建镜像自动部署](../infrastructure/auto-deploy/README.md)记录仓库维护流程。
 - [Telegram Mini App 运维](TELEGRAM_MINI_APP.md)和 [Mini App 本地开发](TELEGRAM_MINI_APP_LOCAL_DEV.md)涵盖接入、测试及权限验收。
 - [GitHub App 配置](GITHUB_APP.md)、[GitHub 访问权限](GITHUB_ACCESS.md)、[Pi 编码 worker](PI_CODING_AGENT.md)和 [Lody 开发集成](DEV_HARNESS_LODY.md)记录相关集成的维护细节。
 - [公开文档站维护](PUBLIC_DOCUMENTATION.md)、[AI 日志](AI_LOGGING.md)和[生成资产库维护](GENERATION_LIBRARY.md)提供对应模块的工作说明。
