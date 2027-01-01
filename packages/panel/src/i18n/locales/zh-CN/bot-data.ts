@@ -34,6 +34,8 @@ export const botData = {
     moreActions: "更多文件操作",
     downloadCurrentFolder: "下载当前文件夹",
     restoreTemplates: "恢复模板",
+    restoreTemplatesConfirm:
+      "恢复模板会在工作区新建缺少的默认文件，不会覆盖已有文件：\n\n• IDENTITY.md：Bot 的身份和背景\n• SOUL.md：性格、语气和说话风格\n• NOTES.md：Bot 在对话中自己记的笔记\n\nIDENTITY.md 和 SOUL.md 默认会加入系统 Prompt。新文件里是占位说明，创建后请尽快换成正式设定，以免影响 Bot 的回复。\n\n要继续吗？",
     promptFiles: "Prompt 文件",
     exceededLimit: "（已超出限制）",
     workspace: "工作区",
