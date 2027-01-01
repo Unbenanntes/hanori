@@ -1476,3 +1476,80 @@ describe("trusted private hosts", () => {
     expect((await save("editor", emptyList, existingAiConfig)).status).toBe(200);
   });
 });
+
+describe("ignored forum topics", () => {
+  const withTopics = (ids?: number[]) => ({
+    ...existingAiConfig,
+    groupOverrides: {
+      "-100": { chatId: -100, whitelisted: true, ...(ids ? { ignoredTopicIds: ids } : {}) },
+    },
+  });
+
+  async function save(stored: unknown, groupOverrides: unknown) {
+    const order: string[] = [];
+    const db = routeDatabase(() => order.push("saved"), stored) as unknown as Record<
+      string,
+      unknown
+    >;
+    db["delete"] = () => ({ where: async () => order.push("compaction retired") });
+    db["transaction"] = async (operation: (tx: unknown) => Promise<unknown>) => {
+      order.push("begin");
+      await operation(db);
+      order.push("commit");
+    };
+    const applyIgnoredTopics = vi.fn(() => order.push("applied"));
+    const pool = { ...savingBotPool(), applyIgnoredTopics } as unknown as BotPool;
+    const response = await routeApp(db as unknown as Database, pool).request(
+      "/api/bots/bot-1/ai-config",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...requestBody(), groupOverrides }),
+      },
+    );
+    return { status: response.status, order, applyIgnoredTopics };
+  }
+
+  it("retires the group's compaction together with a newly ignored topic", async () => {
+    const next = withTopics([20]).groupOverrides;
+    const saved = await save(withTopics(), next);
+    expect(saved.status).toBe(200);
+    expect(saved.order).toEqual(["begin", "saved", "compaction retired", "commit", "applied"]);
+    expect(saved.applyIgnoredTopics).toHaveBeenCalledWith("bot-1", next);
+  });
+
+  it("applies a removed topic and leaves unrelated saves alone", async () => {
+    const removed = await save(withTopics([20]), withTopics([]).groupOverrides);
+    expect(removed.order).toEqual(["saved", "applied"]);
+    const unrelated = await save(withTopics([20]), withTopics().groupOverrides);
+    expect(unrelated.order).toEqual(["saved"]);
+  });
+
+  it.each(["GET", "DELETE"])("guards %s of a topic's stored data", async (method) => {
+    const request = (role: string, path: string) =>
+      routeApp({} as Database, savingBotPool(), undefined, role).request(
+        `/api/bots/bot-1/groups/${path}/data`,
+        { method },
+      );
+    for (const role of ["editor", "viewer"])
+      expect((await request(role, "-100/ignored-topics/20")).status).toBe(403);
+    for (const path of ["100/ignored-topics/20", "-100/ignored-topics/0", "x/ignored-topics/20"])
+      expect((await request("admin", path)).status).toBe(400);
+  });
+
+  it("refuses to clean up a topic that is not in the saved list", async () => {
+    const tx = {
+      select: () => ({
+        from: () => ({ where: () => ({ for: async () => [{ aiConfig: withTopics([20]) }] }) }),
+      }),
+    };
+    const db = {
+      transaction: (operation: (value: unknown) => Promise<unknown>) => operation(tx),
+    } as unknown as Database;
+    const response = await routeApp(db, savingBotPool()).request(
+      "/api/bots/bot-1/groups/-100/ignored-topics/30/data",
+      { method: "DELETE" },
+    );
+    expect(response.status).toBe(409);
+  });
+});

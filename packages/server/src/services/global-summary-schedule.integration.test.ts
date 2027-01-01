@@ -31,9 +31,9 @@ describe.skipIf(!url)("global summary scheduling PostgreSQL integration", () => 
     ({ client, db } = createDb(parsed.toString()));
     await client.unsafe(`CREATE SCHEMA "${namespace}"`);
     await client.unsafe(`
-      CREATE TABLE bots (id uuid PRIMARY KEY, platform text DEFAULT 'telegram', is_active boolean DEFAULT true);
+      CREATE TABLE bots (id uuid PRIMARY KEY, platform text DEFAULT 'telegram', is_active boolean DEFAULT true, ai_config json);
       CREATE TABLE telegram_chats (bot_id uuid, chat_id bigint, type text, left_at timestamp, migrated_to_chat_id bigint);
-      CREATE TABLE conversation_messages (id serial PRIMARY KEY, bot_id uuid, chat_id bigint, role text, created_at timestamp);
+      CREATE TABLE conversation_messages (id serial PRIMARY KEY, bot_id uuid, chat_id bigint, role text, meta json, created_at timestamp);
       CREATE TABLE chat_summaries (bot_id uuid, chat_id bigint, trigger text, created_at timestamp);
       CREATE TABLE summary_configs (
         id serial PRIMARY KEY, bot_id uuid, chat_id bigint, is_active boolean DEFAULT true,

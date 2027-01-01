@@ -6,7 +6,9 @@ import {
   IMAGE_GENERATION_RECEIPT_TEXT_MAX_LENGTH,
   IMAGE_MAX_SIZE,
   IMAGE_MIN_SIZE,
+  isForumTopicId,
   MAX_CONCURRENT_AI_REPLIES,
+  MAX_IGNORED_FORUM_TOPICS,
   MAX_SUB_AGENT_STEPS,
   MAX_TIMER_MAX_SECONDS,
   MIN_TIMER_MAX_SECONDS,
@@ -138,6 +140,13 @@ export const aiConfigSchema = z
         ).optional(),
         imageGenerationEnabled: z.boolean().optional(),
         imageGenerationConfirmation: z.enum(["always", "never"]).optional(),
+        /** Omitted keeps the stored list, so an older client cannot clear it by saving. */
+        ignoredTopicIds: z
+          .array(z.number().refine(isForumTopicId, "Invalid forum topic ID"))
+          .max(MAX_IGNORED_FORUM_TOPICS)
+          .transform((ids) => [...new Set(ids)].sort((a, b) => a - b))
+          .nullable()
+          .optional(),
         engagement: engagementPolicySchema.partial().nullable().optional(),
       }),
     ),

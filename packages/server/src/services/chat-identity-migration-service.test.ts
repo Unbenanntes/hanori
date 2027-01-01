@@ -167,6 +167,37 @@ describe("buildChatIdentityMigrationPlan", () => {
 });
 
 describe("ChatIdentityMigrationService", () => {
+  it.each([
+    ["moves", undefined, [20]],
+    ["merges", [30], [20, 30]],
+    ["adds", [], [20]],
+  ] as const)("%s the ignored topics of the old group", (_name, target, expected) => {
+    const plan = buildChatIdentityMigrationPlan(
+      OLD_CHAT_ID,
+      NEW_CHAT_ID,
+      snapshot({
+        groupOverrides: {
+          [OLD_CHAT_ID]: { chatId: OLD_CHAT_ID, whitelisted: true, ignoredTopicIds: [20] },
+          ...(target
+            ? {
+                [NEW_CHAT_ID]: {
+                  chatId: NEW_CHAT_ID,
+                  whitelisted: false,
+                  ignoredTopicIds: [...target],
+                },
+              }
+            : {}),
+        },
+      }),
+    );
+    expect(plan.nextGroupOverrides?.[NEW_CHAT_ID]).toMatchObject({
+      chatId: NEW_CHAT_ID,
+      whitelisted: target === undefined,
+      ignoredTopicIds: expected,
+    });
+    expect(plan.nextGroupOverrides).not.toHaveProperty(String(OLD_CHAT_ID));
+  });
+
   it("rejects non-group, unsafe, equal, or non-date migration inputs before a transaction", async () => {
     const { repository, transaction } = transactionMock();
     const service = new ChatIdentityMigrationService(repository);

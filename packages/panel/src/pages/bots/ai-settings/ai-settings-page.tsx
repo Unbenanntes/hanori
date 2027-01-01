@@ -70,6 +70,7 @@ import {
 } from "./components/ai-settings-navigation";
 import { SettingsDisclosureRow } from "./components/settings-disclosure-row";
 import { AiSettingsSearch, type AiSettingsSearchItem } from "./components/ai-settings-search";
+import { TopicDataDialog, type TopicDataTarget } from "./components/topic-data-dialog";
 import { UnsavedChangesDialog } from "./components/unsaved-changes-dialog";
 import { OverviewSection } from "./sections/overview-section";
 import { AgentToolsSection } from "./sections/agent-tools-section";
@@ -156,6 +157,18 @@ function serializeDraft(
   });
 }
 
+/** Ignored topics of each group in the last loaded or saved configuration. */
+function readIgnoredTopics(savedDraft: string): Record<string, number[]> {
+  if (savedDraft === "") return {};
+  const { config } = JSON.parse(savedDraft) as { config: AiConfigPublic };
+  return Object.fromEntries(
+    Object.entries(config.groupOverrides).map(([chatId, override]) => [
+      chatId,
+      override.ignoredTopicIds ?? [],
+    ]),
+  );
+}
+
 export function BotAiSettingsPage() {
   const { botId } = useParams<{ botId: string }>();
   const { t, i18n } = useTranslation("aiSettings");
@@ -188,6 +201,7 @@ export function BotAiSettingsPage() {
   const [webRendererApiKey, setWebRendererApiKey] = useState("");
   const [mapGoogleApiKey, setMapGoogleApiKey] = useState("");
   const canManageBot = useCanManageBot();
+  const [topicDataQueue, setTopicDataQueue] = useState<TopicDataTarget[]>([]);
   const [globalSelection, setGlobalSelection] = useState<GlobalAiSelection | null>(null);
   const [globalSelectionDraft, setGlobalSelectionDraft] = useState<GlobalAiSelectionDraft | null>(
     null,
@@ -510,6 +524,8 @@ export function BotAiSettingsPage() {
     else toast.error(message.text);
   }, [message]);
 
+  const savedDraft = savedDraftRef.current;
+  const savedIgnoredTopics = useMemo(() => readIgnoredTopics(savedDraft), [savedDraft]);
   const isConfigDirty =
     savedDraftRef.current !== "" &&
     (savedDraftRef.current !==
@@ -697,6 +713,17 @@ export function BotAiSettingsPage() {
     }
     setSaving(true);
     setMessage(null);
+    const ignoredBeforeSave = savedIgnoredTopics;
+    /** Offers the cleanup for topics that this save started to ignore. */
+    const offerTopicCleanup = () => {
+      const added = Object.entries(readIgnoredTopics(savedDraftRef.current)).flatMap(
+        ([chatId, topicIds]) =>
+          topicIds
+            .filter((topicId) => !ignoredBeforeSave[chatId]?.includes(topicId))
+            .map((topicId) => ({ chatId: Number(chatId), topicId })),
+      );
+      if (canManageBot) setTopicDataQueue(added);
+    };
     const providerIdsBeforeSave = config.providers.map((provider) => provider.id);
     const putConfig = (draft: AiConfigPublic) =>
       client.api.bots[":botId"]["ai-config"].$put({
@@ -745,6 +772,7 @@ export function BotAiSettingsPage() {
           await loadGlobalSelection();
           setConfigApplyRetryPending(true);
           setMessage({ type: "error", text: t("page.saveApplyFailed") });
+          offerTopicCleanup();
           return;
         }
         if (recovery === "reload-failed") {
@@ -804,6 +832,7 @@ export function BotAiSettingsPage() {
         );
         await loadGlobalSelection();
         setMessage({ type: "success", text: t("page.saveSuccess") });
+        offerTopicCleanup();
       } else {
         setMessage({
           type: "error",
@@ -1794,6 +1823,11 @@ export function BotAiSettingsPage() {
                     engagement={config.engagement}
                     modelRecovery={config.modelRecovery}
                     providers={config.providers}
+                    savedIgnoredTopics={savedIgnoredTopics}
+                    canManageIgnoredTopics={canManageBot}
+                    onReviewTopicData={(chatId, topicId) =>
+                      setTopicDataQueue([{ chatId, topicId }])
+                    }
                     onAdd={addGroupOverride}
                     onUpdate={updateOverride}
                     onRemove={removeOverride}
@@ -1804,6 +1838,13 @@ export function BotAiSettingsPage() {
           </div>
         </fieldset>
       </div>
+      {botId && topicDataQueue[0] && (
+        <TopicDataDialog
+          botId={botId}
+          target={topicDataQueue[0]}
+          onClose={() => setTopicDataQueue((queue) => queue.slice(1))}
+        />
+      )}
       {leaveDialogOpen && (
         <UnsavedChangesDialog
           title={t("leave.title")}

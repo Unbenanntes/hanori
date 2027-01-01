@@ -207,6 +207,17 @@ export function buildChatIdentityMigrationPlan(
     delete nextGroupOverrides[oldKey];
     if (groupOverride === "move") {
       nextGroupOverrides[newKey] = { ...oldGroupOverride!, chatId: newChatId };
+    } else if (oldGroupOverride?.ignoredTopicIds?.length && targetGroupOverride) {
+      // The new group's settings win, but an ignored topic must never become readable again.
+      nextGroupOverrides[newKey] = {
+        ...targetGroupOverride,
+        ignoredTopicIds: [
+          ...new Set([
+            ...(targetGroupOverride.ignoredTopicIds ?? []),
+            ...oldGroupOverride.ignoredTopicIds,
+          ]),
+        ].sort((a, b) => a - b),
+      };
     }
   }
 

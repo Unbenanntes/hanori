@@ -2,6 +2,7 @@ import { botMemories, conversationMessages, type Database } from "@cos-tool-bot/
 import { DEFAULT_TIMEOUT_CONFIG } from "@cos-tool-bot/shared";
 import { and, asc, eq, gt, inArray, isNull, lte, max, sql } from "drizzle-orm";
 import type { EmbeddingService } from "./embedding-service.js";
+import { outsideIgnoredTopics } from "./ignored-topic-filter.js";
 
 export interface EmbeddingBackfillProgress {
   attempted: number;
@@ -21,7 +22,9 @@ export async function backfillMissingEmbeddings(
   const table = kind === "memories" ? botMemories : conversationMessages;
   const scope = and(
     eq(table.botId, botId),
-    kind === "messages" ? inArray(conversationMessages.role, ["user", "assistant"]) : undefined,
+    ...(kind === "messages"
+      ? [inArray(conversationMessages.role, ["user", "assistant"]), outsideIgnoredTopics(botId)]
+      : []),
   );
   const progress = { attempted: 0, saved: 0, failed: 0, skipped: 0 };
   // Bound the scan despite concurrent inserts; this is not a transaction snapshot.

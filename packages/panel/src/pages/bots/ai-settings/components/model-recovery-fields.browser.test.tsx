@@ -79,6 +79,9 @@ test.each([1440, 390])(
       });
       return (
         <GroupOverrideRow
+          savedIgnoredTopicIds={[]}
+          canManageIgnoredTopics
+          onReviewTopicData={vi.fn()}
           groupKey="-100"
           override={override}
           modelRecovery={configured}

@@ -23,10 +23,12 @@ describe.skipIf(!baseUrl)("embedding backfill with PostgreSQL", () => {
     parsed.pathname = `/${databaseName}`;
     connection = createDb(parsed.href);
     // Text storage exercises Drizzle's vector serialization and SQL guards, not pgvector search.
+    await connection.client.unsafe("CREATE TABLE bots (id uuid PRIMARY KEY, ai_config json)");
     for (const table of ["bot_memories", "conversation_messages"]) {
       await connection.client.unsafe(`CREATE TABLE ${table} (
         id serial PRIMARY KEY, bot_id uuid NOT NULL, content text NOT NULL,
         embedding text, role text DEFAULT 'user', is_active boolean DEFAULT true,
+        chat_id bigint DEFAULT 1, meta json,
         updated_at timestamp DEFAULT now()
       )`);
     }

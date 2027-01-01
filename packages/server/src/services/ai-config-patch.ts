@@ -30,6 +30,25 @@ export interface AbsorbAiConfigPatchInput {
   encryptionKey: string;
 }
 
+function ignoredTopicsByGroup(overrides: Record<string, AiGroupOverride>) {
+  return Object.fromEntries(
+    Object.entries(overrides).flatMap(([chatId, override]) =>
+      override.ignoredTopicIds?.length ? [[chatId, override.ignoredTopicIds]] : [],
+    ),
+  );
+}
+
+/** Groups where saving `next` starts to ignore a topic that `current` still reads. */
+export function groupsWithNewlyIgnoredTopics(
+  current: AiConfigStored | null | undefined,
+  next: AiConfigStored,
+): number[] {
+  return Object.entries(next.groupOverrides ?? {}).flatMap(([chatId, override]) => {
+    const known = new Set(current?.groupOverrides?.[chatId]?.ignoredTopicIds);
+    return override.ignoredTopicIds?.some((id) => !known.has(id)) ? [Number(chatId)] : [];
+  });
+}
+
 export function absorbAiConfigPatch(input: AbsorbAiConfigPatchInput): AiConfigStored {
   const { current, patch, actorRole, encryptionKey } = input;
 
@@ -347,7 +366,16 @@ export function absorbAiConfigPatch(input: AbsorbAiConfigPatchInput): AiConfigSt
 
   const groupOverrides = Object.fromEntries(
     Object.entries(patch.groupOverrides).map(([chatId, incoming]) => {
-      const { engagement: engagementPatch, modelRecovery: recoveryPatch, ...rest } = incoming;
+      const {
+        engagement: engagementPatch,
+        modelRecovery: recoveryPatch,
+        ignoredTopicIds: ignoredTopicsPatch,
+        ...rest
+      } = incoming;
+      const ignoredTopicIds =
+        ignoredTopicsPatch === undefined
+          ? existingMigrated?.groupOverrides[chatId]?.ignoredTopicIds
+          : ignoredTopicsPatch;
       const recovery =
         recoveryPatch === undefined
           ? existingMigrated?.groupOverrides[chatId]?.modelRecovery
@@ -365,10 +393,21 @@ export function absorbAiConfigPatch(input: AbsorbAiConfigPatchInput): AiConfigSt
           ...rest,
           ...(recovery ? { modelRecovery: { ...recovery } } : {}),
           ...(engagement === null || engagement === undefined ? {} : { engagement }),
+          ...(ignoredTopicIds?.length ? { ignoredTopicIds } : {}),
         } satisfies AiGroupOverride,
       ];
     }),
   );
+  // Removing a topic, or the group entry that holds it, would make its messages readable again.
+  if (
+    !ownerOrAdmin.has(actorRole) &&
+    !isDeepStrictEqual(
+      ignoredTopicsByGroup(groupOverrides),
+      ignoredTopicsByGroup(existingMigrated?.groupOverrides ?? {}),
+    )
+  ) {
+    throw new HTTPException(403, { message: "只有 owner 或 admin 可以修改忽略的话题" });
+  }
 
   const updatedAiConfig: AiConfigStored = {
     modelRecovery:

@@ -125,11 +125,14 @@ export function applyGroupOverride(
   chatId: number,
   override: AiGroupOverride,
 ): AiConfigStored {
+  // The running Bot writes its own copy back; the stored list stays authoritative.
+  const { ignoredTopicIds: _, ...rest } = override;
+  const ignoredTopicIds = config.groupOverrides?.[String(chatId)]?.ignoredTopicIds;
   return {
     ...config,
     groupOverrides: {
       ...config.groupOverrides,
-      [String(chatId)]: override,
+      [String(chatId)]: { ...rest, ...(ignoredTopicIds ? { ignoredTopicIds } : {}) },
     },
   };
 }

@@ -45,6 +45,7 @@ import { AffinityStore, type ConsolidatorAffinityUpdateInput } from "./affinity-
 import { BotMemoryStore } from "./bot-memory-store.js";
 import type { BotMemoryWriter } from "./bot-memory-writer.js";
 import { createBotEmbeddingService } from "./embedding-service.js";
+import { outsideIgnoredTopics } from "./ignored-topic-filter.js";
 
 const INTERVAL_MS = 15 * 60_000;
 const LEASE_MS = 90_000;
@@ -159,7 +160,13 @@ export async function lockConsolidationInputs(
       createdAt: conversationMessages.createdAt,
     })
     .from(conversationMessages)
-    .where(and(eq(conversationMessages.botId, botId), inArray(conversationMessages.id, sourceIds)))
+    .where(
+      and(
+        eq(conversationMessages.botId, botId),
+        inArray(conversationMessages.id, sourceIds),
+        outsideIgnoredTopics(botId),
+      ),
+    )
     .orderBy(asc(conversationMessages.id))
     .for("update");
   return { current, privacy };
@@ -783,6 +790,7 @@ export class MemoryConsolidator {
         and(
           eq(conversationMessages.botId, botId),
           gt(conversationMessages.id, afterId),
+          outsideIgnoredTopics(botId),
           range && eq(conversationMessages.chatId, range.chatId),
           range && gte(conversationMessages.createdAt, range.start),
           range && lt(conversationMessages.createdAt, range.end),

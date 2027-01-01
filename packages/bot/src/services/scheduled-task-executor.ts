@@ -3,10 +3,12 @@ import { buildModelProviderOptions } from "../utils/model-options.js";
 import { capturePromptConfig } from "./prompt-snapshot.js";
 import { createAiSelectionRuntime } from "../handlers/ai-selection.js";
 import { createWebTools } from "../tools/web.js";
+import { installIgnoredTopicSendGuard } from "../middleware/ignored-topics.js";
 import { PendingAdminActionRegistry } from "./pending-github-actions.js";
 import type {
   AgentExecutionConfig,
   AgentToolsConfig,
+  IgnoredForumTopics,
   ScheduledTaskPlan,
 } from "@cos-tool-bot/shared";
 import {
@@ -269,6 +271,7 @@ export interface ScheduledTaskBotInput extends Omit<ScheduledTaskExecutorInput, 
   taskAgentConfig?: AgentExecutionConfig;
   agentToolsConfig?: AgentToolsConfig;
   adminIds?: number[];
+  ignoredTopics?: IgnoredForumTopics;
   readTaskHistory: ScheduledTaskExecutorConfig["readTaskHistory"];
   summarizeTaskHistory?: ScheduledTaskExecutorConfig["summarizeTaskHistory"];
 }
@@ -321,6 +324,8 @@ export async function executeScheduledTaskWithBotConfig(
 ): Promise<ScheduledTaskExecutionResult> {
   const aiConfig = await capturePromptConfig(input.aiConfig);
   const api = typeof input.api === "string" ? new Api(input.api) : input.api;
+  // Installed before the topic binding, which runs first and decides where a message really goes.
+  if (input.ignoredTopics) installIgnoredTopicSendGuard(api, input.ignoredTopics);
   bindTaskDestinationTopic(api, input.plan.destination);
   const reservation = await aiConfig.usageGovernance?.reserve({
     botId: aiConfig.botId,

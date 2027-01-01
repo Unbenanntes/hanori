@@ -50,6 +50,7 @@ describe.runIf(Boolean(url))("scoped summary real database and model boundary", 
   });
   async function fixture(run: (db: Database) => Promise<void>) {
     await connection.db.transaction(async (db) => {
+      await db.execute(sql`CREATE TEMP TABLE bots (id uuid, ai_config json) ON COMMIT DROP`);
       await db.execute(
         sql`CREATE TEMP TABLE conversation_messages(id serial,bot_id uuid,chat_id bigint,role text,content text,user_authored_content text,user_id bigint,user_name text,meta json,created_at timestamp) ON COMMIT DROP`,
       );

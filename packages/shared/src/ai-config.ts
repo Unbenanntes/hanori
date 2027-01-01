@@ -64,6 +64,11 @@ export interface AiGroupOverride {
   groupHistoryMaxTokens?: number;
   imageGenerationEnabled?: boolean;
   imageGenerationConfirmation?: "always" | "never";
+  /**
+   * Forum topics whose messages are dropped on arrival and never read, answered or posted to.
+   * 1 is the "General" topic, whose messages carry no topic marker.
+   */
+  ignoredTopicIds?: number[];
   /** Controls whether safe Provider/model labels are exposed in the Mini App. */
   aiSelectionDisplay?: "inherit" | "show" | "hide";
 }

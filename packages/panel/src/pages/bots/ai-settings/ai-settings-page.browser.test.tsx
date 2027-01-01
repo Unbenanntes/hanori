@@ -1046,3 +1046,37 @@ test.each([1440, 390])("recovery configuration saves explicit fallback on %dpx",
     .element(page.getByRole("combobox", { name: "Extra retries per turn" }))
     .toHaveTextContent("Retries: 2");
 });
+
+test("offers the cleanup only for topics that a save starts to ignore", async () => {
+  const group = (ignoredTopicIds: number[]) => ({
+    ...DEFAULT_CONFIG,
+    groupOverrides: { "-100": { chatId: -100, whitelisted: true, ignoredTopicIds } },
+  });
+  const fetchMock = stubAiSettingsFetch({
+    config: group([20]),
+    saveResponse: () => Response.json({ ok: true, data: group([20, 30]), revision: "revision-2" }),
+  });
+  await renderAiSettings("/bots/test-id/ai?section=access&setting=group-overrides");
+  await page.getByRole("button", { name: "Expand group settings" }).click();
+  await page.getByLabelText("Ignored topics").fill("30");
+  await page.getByRole("button", { name: "Ignore topic" }).click();
+  await expect.element(page.getByText("Topic 30")).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect
+    .element(page.getByRole("heading", { name: "Delete stored data of Topic 30?" }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  const requests = fetchMock.mock.calls.map(([input, init]) => ({
+    url: input instanceof Request ? input.url : String(input),
+    method: requestMethod(input, init),
+    init,
+  }));
+  expect(requests.filter(({ url }) => url.includes("ignored-topics/"))).toHaveLength(1);
+  expect(requests.some(({ method }) => method === "DELETE")).toBe(false);
+  const saved = requests.find(({ method }) => method === "PUT");
+  expect(JSON.parse(String(saved?.init?.body)).groupOverrides["-100"].ignoredTopicIds).toEqual([
+    20, 30,
+  ]);
+});

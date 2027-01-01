@@ -17,6 +17,9 @@ export function GroupOverridesSection({
   engagement,
   modelRecovery,
   providers,
+  savedIgnoredTopics,
+  canManageIgnoredTopics,
+  onReviewTopicData,
   onAdd,
   onUpdate,
   onRemove,
@@ -25,6 +28,10 @@ export function GroupOverridesSection({
   modelRecovery?: ModelRecoveryConfig;
   providers?: AiProviderEntryPublic[];
   overrides: Record<string, AiGroupOverride>;
+  /** Saved lists by group; `overrides` is the unsaved draft. */
+  savedIgnoredTopics: Record<string, number[]>;
+  canManageIgnoredTopics: boolean;
+  onReviewTopicData: (chatId: number, topicId: number) => void;
   onAdd: (chatId: number, chatTitle?: string) => void;
   onUpdate: (key: string, updates: Partial<AiGroupOverride>) => void;
   onRemove: (key: string) => void;
@@ -57,6 +64,9 @@ export function GroupOverridesSection({
             engagement={engagement}
             modelRecovery={modelRecovery}
             providers={providers}
+            savedIgnoredTopicIds={savedIgnoredTopics[key] ?? []}
+            canManageIgnoredTopics={canManageIgnoredTopics}
+            onReviewTopicData={(topicId) => onReviewTopicData(override.chatId, topicId)}
             onUpdate={(updates) => onUpdate(key, updates)}
             onRemove={() => onRemove(key)}
           />

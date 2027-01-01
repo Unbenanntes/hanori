@@ -52,7 +52,7 @@ function setup(options: { stalled?: boolean } = {}) {
   const host = { getRuntimeStatus: () => ({ status: "running" as const, uptime: 1234 }) };
   const diagnostics = createRuntimeDiagnostics(
     {
-      bot: { id: botId, name: "test", adminChatIds: [7], cosInsideConfig: null },
+      bot: { id: botId, name: "test", adminChatIds: [7], cosInsideConfig: null, aiConfig: null },
       token: "SECRET",
       aiRuntime: null,
     },

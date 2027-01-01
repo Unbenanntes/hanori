@@ -14,6 +14,7 @@ import { Api, InputFile } from "grammy";
 import sharp from "sharp";
 import { isQuoteSourceAllowed, quoteSourceExcerpt } from "../utils/quote-source.js";
 import { readBoundedImage } from "../utils/read-bounded-image.js";
+import { inheritIgnoredTopicSendGuard } from "../middleware/ignored-topics.js";
 import { createOutgoingImageSafety } from "./outgoing-image-safety.js";
 
 export interface QuoteDependencies {
@@ -90,6 +91,7 @@ export class QuoteService {
           token: options.api.token,
         }),
       );
+    if (!options.deliveryApi) inheritIgnoredTopicSendGuard(options.api, this.delivery);
   }
   available() {
     return this.deps.renderer.available().catch(() => false);

@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { InputFile, Api } from "grammy";
+import { inheritIgnoredTopicSendGuard } from "../middleware/ignored-topics.js";
 
 /** Upload from a bounded file stream; never materialize the video in a Buffer. */
 export async function sendLocalVideoFile(
@@ -19,7 +20,9 @@ export async function sendLocalVideoFile(
     try {
       // The bot's normal autoRetry transformer retries ambiguous network failures.
       // A one-shot client prevents duplicate videos after a lost delivery receipt.
-      const sent = await new Api(api.token, api.options).sendVideo(
+      const deliveryApi = new Api(api.token, api.options);
+      inheritIgnoredTopicSendGuard(api, deliveryApi);
+      const sent = await deliveryApi.sendVideo(
         chatId,
         new InputFile(stream, "video.mp4"),
         {

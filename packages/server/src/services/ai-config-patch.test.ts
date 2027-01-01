@@ -2,7 +2,11 @@ import type { AiConfigStored } from "@cos-tool-bot/shared";
 import { DEFAULT_ENGAGEMENT_POLICY } from "@cos-tool-bot/shared";
 import { describe, expect, it } from "vitest";
 import { decrypt } from "../utils/crypto.js";
-import { AiConfigPatchError, absorbAiConfigPatch } from "./ai-config-patch.js";
+import {
+  AiConfigPatchError,
+  absorbAiConfigPatch,
+  groupsWithNewlyIgnoredTopics,
+} from "./ai-config-patch.js";
 import { aiConfigSchema, type AiConfigPatch } from "./ai-config-schema.js";
 import { toAiConfigPublic } from "./ai-config-public-view.js";
 
@@ -884,5 +888,77 @@ describe("memory consolidation model selection", () => {
         ),
       ).toThrow("memory consolidation model");
     }
+  });
+});
+
+describe("ignored forum topics", () => {
+  const group = (extra: object = {}) => ({
+    groupOverrides: { "-100": { chatId: -100, whitelisted: true, ...extra } },
+  });
+  const stored = absorb(null, buildPatch({ enabled: false, ...group({ ignoredTopicIds: [20] }) }));
+  const save = (extra: object, actorRole = "owner") =>
+    absorbAiConfigPatch({
+      current: stored,
+      patch: buildPatch({ enabled: false, ...extra }),
+      actorRole,
+      encryptionKey: ENCRYPTION_KEY,
+    }).groupOverrides;
+
+  it("saves a sorted list without duplicates and shows it in the panel", () => {
+    const saved = absorb(
+      null,
+      buildPatch({ enabled: false, ...group({ ignoredTopicIds: [30, 1, 30] }) }),
+    );
+    expect(saved.groupOverrides["-100"]?.ignoredTopicIds).toEqual([1, 30]);
+    expect(toAiConfigPublic(saved).groupOverrides["-100"]?.ignoredTopicIds).toEqual([1, 30]);
+  });
+
+  it("keeps the list when a client changes something else without sending it", () => {
+    expect(save(group({ enabled: false }))["-100"]).toEqual({
+      chatId: -100,
+      whitelisted: true,
+      enabled: false,
+      ignoredTopicIds: [20],
+    });
+  });
+
+  it.each([null, []])("clears the list with %j", (ignoredTopicIds) => {
+    expect(save(group({ ignoredTopicIds }))["-100"]).not.toHaveProperty("ignoredTopicIds");
+  });
+
+  it.each([
+    [[0]],
+    [[-5]],
+    [[1.5]],
+    [["20"]],
+    ["20"],
+    [Array.from({ length: 101 }, (_, i) => i + 1)],
+  ])("rejects %j", (ignoredTopicIds) => {
+    expect(() => buildPatch({ enabled: false, ...group({ ignoredTopicIds }) })).toThrow();
+  });
+
+  it("lets only owners and admins change what is ignored", () => {
+    for (const extra of [
+      group({ ignoredTopicIds: [] }),
+      group({ ignoredTopicIds: [20, 30] }),
+      { groupOverrides: {} },
+    ]) {
+      expect(() => save(extra, "editor")).toThrow("只有 owner 或 admin");
+      expect(() => save(extra, "admin")).not.toThrow();
+    }
+    expect(save(group({ enabled: false, ignoredTopicIds: [20] }), "editor")["-100"]?.enabled).toBe(
+      false,
+    );
+  });
+
+  it("names the groups that start to ignore a topic", () => {
+    const next = (ids: number[]) => ({
+      ...stored,
+      groupOverrides: { "-100": { chatId: -100, whitelisted: true, ignoredTopicIds: ids } },
+    });
+    expect(groupsWithNewlyIgnoredTopics(stored, next([20, 30]))).toEqual([-100]);
+    expect(groupsWithNewlyIgnoredTopics(null, next([20]))).toEqual([-100]);
+    expect(groupsWithNewlyIgnoredTopics(stored, next([20]))).toEqual([]);
+    expect(groupsWithNewlyIgnoredTopics(stored, next([]))).toEqual([]);
   });
 });

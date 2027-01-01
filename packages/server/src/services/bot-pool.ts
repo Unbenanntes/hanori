@@ -22,6 +22,7 @@ import {
   pixaiGenerations,
 } from "@cos-tool-bot/database";
 import type {
+  AiConfigStored,
   IBotManager,
   ImageGenerationPort,
   ImageGenerationRequestSnapshot,
@@ -33,7 +34,12 @@ import type {
   TelegramRichMessageSender,
   UsageGovernancePort,
 } from "@cos-tool-bot/shared";
-import { DEFAULT_CONVERSATION_CONFIG, DEFAULT_TIMEOUT_CONFIG } from "@cos-tool-bot/shared";
+import {
+  DEFAULT_CONVERSATION_CONFIG,
+  DEFAULT_TIMEOUT_CONFIG,
+  GENERAL_FORUM_TOPIC_ID,
+  IgnoredForumTopics,
+} from "@cos-tool-bot/shared";
 import { and, asc, eq, lte } from "drizzle-orm";
 import type { Logger } from "pino";
 import { env } from "../env.js";
@@ -231,6 +237,12 @@ export class BotPool {
     );
   }
 
+  /** Applies a saved list to the running Bot before it restarts, so nothing slips through. */
+  applyIgnoredTopics(botId: string, groupOverrides: AiConfigStored["groupOverrides"]): void {
+    const manager = this.managers.get(botId);
+    if (manager instanceof BotManager) manager.ignoredTopics?.replaceAll(groupOverrides);
+  }
+
   setChatAiSelectionService(
     service: ChatAiSelectionPort,
     runtimeRegistry: ChatAiSelectionRuntimeRegistry,
@@ -284,6 +296,14 @@ export class BotPool {
       throw new Error("Task Bot or approved administrator is unavailable");
     const token = tryDecrypt(bot.encryptedToken, env.ENCRYPTION_KEY);
     if (!token) throw new Error("Task Bot credentials are unavailable");
+    const ignoredTopics =
+      manager.ignoredTopics ?? new IgnoredForumTopics(bot.aiConfig?.groupOverrides);
+    for (const [chatId, threadId] of [
+      [plan.destination.chatId, plan.destination.threadId],
+      ...(plan.dataScope.kind === "chat" ? [[task.chatId, task.threadId] as const] : []),
+    ] as const)
+      if (ignoredTopics.ignores(chatId, threadId ?? GENERAL_FORUM_TOPIC_ID))
+        throw new Error("任务使用的话题已在群组设置中忽略，本次没有执行");
     const runtime = toAiConfigRuntime(bot.aiConfig, env.ENCRYPTION_KEY);
     if (!runtime) throw new Error("Task AI configuration is unavailable");
     const secrets = [token, ...runtime.providers.map((provider) => provider.apiKey)];
@@ -314,6 +334,7 @@ export class BotPool {
         taskAgentConfig: runtime.config.taskAgentConfig,
         agentToolsConfig: runtime.config.agentToolsConfig,
         adminIds: bot.adminChatIds,
+        ignoredTopics,
         now,
         readTaskHistory: async () => {
           if (plan.dataScope.kind !== "chat") throw new Error("Task has no approved history scope");
@@ -1131,6 +1152,15 @@ export class BotPool {
     return cancelled;
   }
 
+  /** Digests and timers have no topic, so in a forum they can only appear in "General". */
+  private ignoresGeneralTopic(botId: string, chatId: number): boolean {
+    const manager = this.managers.get(botId);
+    return (
+      manager instanceof BotManager &&
+      manager.ignoredTopics?.ignores(chatId, GENERAL_FORUM_TOPIC_ID) === true
+    );
+  }
+
   /** Fire RSS digest via bot's continueChat. Returns true if handler existed and was invoked. */
   private async fireRssDigest(
     botId: string,
@@ -1138,6 +1168,10 @@ export class BotPool {
     eventDescription: string,
   ): Promise<boolean> {
     const handlers = this.botTimerHandlers.get(botId);
+    if (this.ignoresGeneralTopic(botId, chatId)) {
+      this.logger.info({ botId, chatId }, "RSS digest skipped: the General topic is ignored");
+      return false;
+    }
     if (handlers) {
       try {
         const delivered = await handlers.fireTimer(
@@ -1181,6 +1215,11 @@ export class BotPool {
     }
 
     // Fire via bot's continueChat
+    if (this.ignoresGeneralTopic(botId, chatId)) {
+      // Finished rather than failed, so it is not retried into a topic that refuses it.
+      this.logger.info({ timerId, botId, chatId }, "Timer dropped: the General topic is ignored");
+      return;
+    }
     const handlers = this.botTimerHandlers.get(botId);
     if (handlers) {
       const reason = (meta?.reason as string) ?? "Recovered timer";

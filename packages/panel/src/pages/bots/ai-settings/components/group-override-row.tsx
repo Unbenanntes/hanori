@@ -20,6 +20,7 @@ import {
 import { ChevronRight, Trash2, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { IgnoredTopicsField } from "./ignored-topics-field";
 
 export function GroupOverrideRow({
   groupKey,
@@ -27,6 +28,9 @@ export function GroupOverrideRow({
   engagement,
   modelRecovery,
   providers = [],
+  savedIgnoredTopicIds,
+  canManageIgnoredTopics,
+  onReviewTopicData,
   onUpdate,
   onRemove,
 }: {
@@ -35,11 +39,18 @@ export function GroupOverrideRow({
   engagement?: EngagementPolicy;
   modelRecovery?: ModelRecoveryConfig;
   providers?: AiProviderEntryPublic[];
+  savedIgnoredTopicIds: readonly number[];
+  canManageIgnoredTopics: boolean;
+  onReviewTopicData: (topicId: number) => void;
   onUpdate: (updates: Partial<AiGroupOverride>) => void;
   onRemove: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const { t } = useTranslation("aiSettings");
+  // Removing the group also removes its ignore list, which only owners and admins may change.
+  const removalIgnoresTopics =
+    savedIgnoredTopicIds.length > 0 || (override.ignoredTopicIds?.length ?? 0) > 0;
+  const removalDenied = removalIgnoresTopics && !canManageIgnoredTopics;
 
   return (
     <div className="bg-card overflow-hidden rounded-xl border">
@@ -87,8 +98,15 @@ export function GroupOverrideRow({
           <Button
             variant="ghost"
             size="icon"
+            disabled={removalDenied}
+            title={removalDenied ? t("ignoredTopics.removeGroupDenied") : undefined}
             onClick={() =>
-              window.confirm(t("groupOverride.removeConfirm", { group: groupKey })) && onRemove()
+              window.confirm(
+                [
+                  t("groupOverride.removeConfirm", { group: groupKey }),
+                  ...(removalIgnoresTopics ? [t("ignoredTopics.removeGroupWarning")] : []),
+                ].join("\n\n"),
+              ) && onRemove()
             }
             aria-label={t("groupOverride.removeAria", { group: groupKey })}
             className="text-destructive hover:bg-danger-soft hover:text-destructive ml-auto sm:ml-0"
@@ -236,6 +254,17 @@ export function GroupOverrideRow({
               )}
             </div>
           </div>
+
+          {override.chatId < 0 && (
+            <IgnoredTopicsField
+              chatId={override.chatId}
+              topicIds={override.ignoredTopicIds ?? []}
+              savedTopicIds={savedIgnoredTopicIds}
+              canManage={canManageIgnoredTopics}
+              onChange={(ignoredTopicIds) => onUpdate({ ignoredTopicIds })}
+              onReviewData={onReviewTopicData}
+            />
+          )}
 
           <div className="space-y-2">
             <p className="text-sm font-medium">{t("groupOverride.toolsOverrides")}</p>

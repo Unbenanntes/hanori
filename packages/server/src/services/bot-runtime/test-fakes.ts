@@ -96,6 +96,7 @@ export function runtimeInput(
       name: "Runtime Bot",
       adminChatIds: [],
       cosInsideConfig: null,
+      aiConfig: options.aiConfig ?? null,
       ...options.bot,
     },
     token: "123:runtime-token",

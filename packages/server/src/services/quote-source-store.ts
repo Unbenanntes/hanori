@@ -8,6 +8,7 @@ import {
   type QuoteSourceStoreCallbacks,
 } from "@cos-tool-bot/shared";
 import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { outsideIgnoredTopics } from "./ignored-topic-filter.js";
 
 const quoteId = sql<number>`case when ${conversationMessages.meta}->'quoteSource'->>'messageId' ~ '^[0-9]{1,16}$' then (${conversationMessages.meta}->'quoteSource'->>'messageId')::bigint end`;
 
@@ -36,6 +37,7 @@ export class QuoteSourceStore {
             and(
               eq(conversationMessages.botId, botId),
               eq(conversationMessages.chatId, chatId),
+              outsideIgnoredTopics(botId),
               inArray(conversationMessages.role, ["user", "context", "assistant"]),
               sql`${conversationMessages.meta}::jsonb ? 'threadId'`,
               threadId === null
@@ -134,6 +136,7 @@ export class QuoteSourceStore {
         and(
           eq(conversationMessages.botId, botId),
           eq(conversationMessages.chatId, chatId),
+          outsideIgnoredTopics(botId),
           inArray(conversationMessages.role, ["user", "context", "assistant"]),
           sql`${conversationMessages.meta}::jsonb ? 'threadId'`,
           threadId === null
