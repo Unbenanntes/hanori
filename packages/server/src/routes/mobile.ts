@@ -42,7 +42,8 @@ const RELEASE_FETCH_TIMEOUT_MS = 8_000;
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const PAIRING_EXCHANGE_WINDOW_MS = 10 * 60 * 1000;
 const PAIRING_EXCHANGE_MAX_ATTEMPTS = 10;
-const PAIRING_RATE_LIMIT_MAX_KEYS = 2_048;
+// Six-digit codes need a limit that does not depend on telling clients apart.
+const PAIRING_EXCHANGE_MAX_TOTAL_ATTEMPTS = 100;
 const SAFE_REPO_SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 interface GitHubReleaseAssetPayload {
@@ -227,26 +228,19 @@ export function mobilePublicRoutes(options: MobilePublicRoutesOptions) {
     ...options.capabilities,
   };
 
-  const exchangeAttempts = new Map<string, number[]>();
+  let exchangeAttempts: { clientKey: string; at: number }[] = [];
 
   function consumeExchangeRateLimit(clientKey: string): boolean {
     const now = Date.now();
-    if (exchangeAttempts.size > PAIRING_RATE_LIMIT_MAX_KEYS) {
-      for (const [key, timestamps] of exchangeAttempts) {
-        if (timestamps.every((ts) => now - ts >= PAIRING_EXCHANGE_WINDOW_MS)) {
-          exchangeAttempts.delete(key);
-        }
-      }
-    }
-    const recent = (exchangeAttempts.get(clientKey) ?? []).filter(
-      (ts) => now - ts < PAIRING_EXCHANGE_WINDOW_MS,
-    );
-    if (recent.length >= PAIRING_EXCHANGE_MAX_ATTEMPTS) {
-      exchangeAttempts.set(clientKey, recent);
+    exchangeAttempts = exchangeAttempts.filter(({ at }) => now - at < PAIRING_EXCHANGE_WINDOW_MS);
+    if (
+      exchangeAttempts.length >= PAIRING_EXCHANGE_MAX_TOTAL_ATTEMPTS ||
+      exchangeAttempts.filter((attempt) => attempt.clientKey === clientKey).length >=
+        PAIRING_EXCHANGE_MAX_ATTEMPTS
+    ) {
       return false;
     }
-    recent.push(now);
-    exchangeAttempts.set(clientKey, recent);
+    exchangeAttempts.push({ clientKey, at: now });
     return true;
   }
 
@@ -276,7 +270,8 @@ export function mobilePublicRoutes(options: MobilePublicRoutesOptions) {
       if (!options.auth) {
         throw new HTTPException(501, { message: "未启用设备配对服务" });
       }
-      const forwardedFor = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+      // The reverse proxy appends the address it saw; earlier entries come from the client.
+      const forwardedFor = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
       const clientKey = forwardedFor || c.req.header("x-real-ip")?.trim() || "unknown";
       if (!consumeExchangeRateLimit(clientKey)) {
         throw new HTTPException(429, { message: "尝试次数过多，请稍后再试" });
