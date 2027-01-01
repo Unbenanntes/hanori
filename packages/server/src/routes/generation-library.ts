@@ -66,7 +66,7 @@ const bindingSchema = z
   })
   .strict();
 
-type RouteContext = Context<{ Variables: AuthVariables }>;
+type RouteContext = Context<{ Variables: AuthVariables }, "/:botId/*">;
 
 export function generationLibraryRoutes(service: GenerationLibraryService) {
   return new Hono<{ Variables: AuthVariables }>()

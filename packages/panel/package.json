@@ -22,7 +22,7 @@
     "@radix-ui/react-switch": "^1.3.3",
     "@refinedev/core": "^4",
     "@refinedev/react-router": "^1",
-    "better-auth": "^1.6.23",
+    "better-auth": "^1.7.32",
     "clsx": "^2",
     "hono": "^4",
     "i18next": "^26.3.6",
