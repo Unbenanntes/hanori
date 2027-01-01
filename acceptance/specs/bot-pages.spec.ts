@@ -121,6 +121,45 @@ test.describe("bot-scoped pages", () => {
     await acceptance.checkpoint("private-image-user-saved");
   });
 
+  test("bot-file-editor", async ({ page, acceptance }, testInfo) => {
+    acceptance.meta({
+      id: "bot-file-editor",
+      feature: "Workspace file editor",
+      severity: "P1",
+      steps: ["Create a file", "Edit and save it", "Switch to the dark theme", "Reload and reopen"],
+      expected: [
+        "The editor loads under the production Content-Security-Policy",
+        "Language workers start",
+        "The saved text is still there after a reload",
+      ],
+    });
+
+    const name = `editor-${testInfo.project.name}`;
+    const workers: string[] = [];
+    page.on("worker", (worker) => workers.push(worker.url()));
+    await page.goto(`/bots/${botId}/files`);
+    await page.getByRole("button", { name: "New file" }).click();
+    await page.getByPlaceholder("filename.md").fill(name);
+    await page.getByPlaceholder("filename.md").press("Enter");
+
+    const lines = page.locator(".monaco-editor .view-lines");
+    await expect(lines).toContainText(name);
+    await lines.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type("saved from the editor");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Unsaved")).toBeHidden();
+    await acceptance.checkpoint("file-editor-saved");
+
+    await page.evaluate(() => localStorage.setItem("cos-tool-bot.theme", "dark"));
+    await page.reload();
+    await page.getByText(`${name}.md`).click();
+    await expect(lines).toContainText("saved from the editor");
+    await acceptance.checkpoint("file-editor-dark");
+    await expect.poll(() => workers.length).toBeGreaterThan(0);
+    expect(workers.every((url) => new URL(url).origin === new URL(page.url()).origin)).toBe(true);
+  });
+
   test("bot-generation-archive-detail", async ({ page, acceptance }) => {
     acceptance.meta({
       id: "bot-generation-archive-detail",
