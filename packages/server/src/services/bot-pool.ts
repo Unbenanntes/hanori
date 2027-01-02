@@ -1,6 +1,11 @@
 import type { QuoteDependencies } from "@cos-tool-bot/bot";
 import { QuoteSourceStore } from "./quote-source-store.js";
-import { readScheduledTaskHistory } from "./scheduled-task-history.js";
+import {
+  currentTaskTopics,
+  readScheduledTaskHistory,
+  recordTopicReads,
+} from "./scheduled-task-history.js";
+import { readTopicHistory } from "./scoped-history.js";
 import { executeScheduledTaskWithBotConfig } from "@cos-tool-bot/bot";
 import type {
   ScheduledTaskPlan,
@@ -37,6 +42,7 @@ import type {
 import {
   DEFAULT_CONVERSATION_CONFIG,
   DEFAULT_TIMEOUT_CONFIG,
+  DEFAULT_SCHEDULED_TASK_MESSAGES,
   GENERAL_FORUM_TOPIC_ID,
   IgnoredForumTopics,
 } from "@cos-tool-bot/shared";
@@ -300,10 +306,17 @@ export class BotPool {
       manager.ignoredTopics ?? new IgnoredForumTopics(bot.aiConfig?.groupOverrides);
     for (const [chatId, threadId] of [
       [plan.destination.chatId, plan.destination.threadId],
-      ...(plan.dataScope.kind === "chat" ? [[task.chatId, task.threadId] as const] : []),
+      ...(plan.dataScope.kind === "chat" && !plan.dataScope.topics
+        ? [[task.chatId, task.threadId] as const]
+        : []),
     ] as const)
       if (ignoredTopics.ignores(chatId, threadId ?? GENERAL_FORUM_TOPIC_ID))
         throw new Error("任务使用的话题已在群组设置中忽略，本次没有执行");
+    const approvedTopics = plan.dataScope.kind === "chat" ? plan.dataScope.topics : undefined;
+    const currentTopics = () =>
+      approvedTopics && currentTaskTopics(approvedTopics, task.chatId, ignoredTopics);
+    const initialTopics = currentTopics();
+    if (initialTopics) context.onTopicReads?.(initialTopics.reads);
     const runtime = toAiConfigRuntime(bot.aiConfig, env.ENCRYPTION_KEY);
     if (!runtime) throw new Error("Task AI configuration is unavailable");
     const secrets = [token, ...runtime.providers.map((provider) => provider.apiKey)];
@@ -320,11 +333,20 @@ export class BotPool {
       const historyWindow = {
         since: new Date(now.getTime() - (plan.dataScope.lookbackHours ?? 24) * 3600_000),
         until: now,
-        limit: Math.min(plan.dataScope.maxMessages ?? 500, 1000),
+        limit: Math.min(plan.dataScope.maxMessages ?? DEFAULT_SCHEDULED_TASK_MESSAGES, 1000),
       };
       return await executeScheduledTaskWithBotConfig({
         api: token,
-        plan,
+        plan:
+          initialTopics && initialTopics.readable !== "all"
+            ? {
+                ...plan,
+                dataScope: {
+                  ...plan.dataScope,
+                  topics: { mode: "selected", items: initialTopics.readable },
+                },
+              }
+            : plan,
         chatId: task.chatId,
         threadId: task.threadId ?? undefined,
         userId: task.approvedByUserId,
@@ -338,21 +360,38 @@ export class BotPool {
         now,
         readTaskHistory: async () => {
           if (plan.dataScope.kind !== "chat") throw new Error("Task has no approved history scope");
-          return readScheduledTaskHistory(this.db, task, historyWindow);
+          const topics = currentTopics();
+          if (!topics) return readScheduledTaskHistory(this.db, task, historyWindow);
+          const history = await readTopicHistory(
+            this.db,
+            { botId: task.botId, chatId: task.chatId, topics: topics.readable },
+            historyWindow,
+          );
+          context.onTopicReads?.(recordTopicReads(topics.reads, history.coverage.topics));
+          return {
+            topics: history.topics,
+            complete: history.coverage.complete,
+            coverage: history.coverage,
+          };
         },
         summarizeTaskHistory: this.services.summaryService
           ? async (signal) => {
               if (plan.dataScope.kind !== "chat")
                 throw new Error("Task has no approved history scope");
-              return this.services.summaryService!.summarize({
+              const topics = currentTopics();
+              const result = await this.services.summaryService!.summarize({
                 botId: task.botId,
                 chatId: task.chatId,
                 threadId: task.threadId,
+                approvedTopics: topics?.readable,
                 userId: task.approvedByUserId!,
                 approvedWindow: historyWindow,
                 signal,
                 request: { instructions: plan.instructions },
               });
+              if (topics && result.coverage?.topics)
+                context.onTopicReads?.(recordTopicReads(topics.reads, result.coverage.topics));
+              return result;
             }
           : undefined,
       });

@@ -4,7 +4,11 @@ import type { Database } from "@cos-tool-bot/database";
 import type { ScheduledTaskActor, ScheduledTaskPlan } from "@cos-tool-bot/shared";
 import type { Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ScheduledTaskService, type ScheduledTaskExecutorOptions } from "./scheduled-tasks.js";
+import {
+  parseScheduledTaskPlan,
+  ScheduledTaskService,
+  type ScheduledTaskExecutorOptions,
+} from "./scheduled-tasks.js";
 
 function memoryDatabase() {
   const tables = new Map<string, Record<string, unknown>[]>();
@@ -183,6 +187,110 @@ describe("durable scheduled tasks", () => {
       manual: true,
       trial: false,
       status: "succeeded",
+    });
+  });
+  describe("topic scope", () => {
+    const withTopics = (topics: unknown, scope: object = { kind: "chat" }) =>
+      ({ ...plan, dataScope: { ...scope, topics } }) as ScheduledTaskPlan;
+    const selected = (...ids: number[]) => ({ mode: "selected", items: ids.map((id) => ({ id })) });
+    const ignore = (s: ReturnType<typeof setup>, ids: unknown) =>
+      s.tables.set("bots", [
+        { id: actor.botId, aiConfig: { groupOverrides: { "-10": { ignoredTopicIds: ids } } } },
+      ]);
+
+    it("leaves plans without topics unchanged", () => {
+      expect(parseScheduledTaskPlan(plan)).toEqual(plan);
+    });
+
+    it("survives saving, editing, approval and reloading, and needs approval when changed", async () => {
+      const s = setup();
+      const topics = { mode: "selected", items: [{ id: 30, name: "News" }, { id: 1 }] };
+      const first = withTopics(topics);
+      const task = await s.service.propose(actor, first);
+      expect(task.pendingPlan).toEqual(first);
+      await expect(
+        s.service.decide(actor, { id: task.id, version: 1, action: "approve" }),
+      ).rejects.toThrow("Administrator");
+      await s.service.decide(admin, { id: task.id, version: 1, action: "approve" });
+      await s.service.propose(actor, withTopics({ mode: "all" }), task.id);
+      expect(await s.service.get(actor, task.id)).toMatchObject({
+        activePlan: { dataScope: { topics } },
+        pendingPlan: { dataScope: { topics: { mode: "all" } } },
+      });
+      await s.service.runNow(admin, task.id);
+      await settle();
+      expect(s.execute.mock.calls[0]?.[1].dataScope.topics).toEqual(topics);
+    });
+
+    it("rejects topics that the group ignores now, naming them", async () => {
+      const s = setup();
+      ignore(s, [20, 21]);
+      await expect(s.service.propose(actor, withTopics(selected(20, 30, 21)))).rejects.toThrow(
+        "topic 20, 21",
+      );
+      await expect(s.service.propose(actor, withTopics(selected(30)))).resolves.toBeTruthy();
+      await expect(s.service.propose(actor, withTopics({ mode: "all" }))).resolves.toBeTruthy();
+      ignore(s, "broken");
+      await expect(s.service.propose(actor, withTopics(selected(30)))).rejects.toThrow("topic 30");
+    });
+
+    it("does not reject a plan at approval for a topic ignored in the meantime", async () => {
+      const s = setup();
+      const task = await s.service.propose(actor, withTopics(selected(20, 30)));
+      ignore(s, [20]);
+      await expect(
+        s.service.decide(admin, { id: task.id, version: 1, action: "approve" }),
+      ).resolves.toMatchObject({ status: "active" });
+    });
+
+    it("accepts topics only for groups", async () => {
+      await expect(
+        setup().service.propose({ ...actor, chatId: 10 }, withTopics({ mode: "all" })),
+      ).rejects.toThrow("Only group tasks");
+    });
+
+    it.each([
+      ["no topic", selected()],
+      ["a repeated topic", selected(2, 2)],
+      ["an invalid ID", selected(0)],
+      ["too many topics", selected(...Array.from({ length: 51 }, (_, index) => index + 1))],
+      ["an unknown mode", { mode: "everything" }],
+      ["a scope without history", selected(2), { kind: "none" }],
+      ["a limit below the number of topics", selected(2, 3), { kind: "chat", maxMessages: 1 }],
+    ])("rejects %s", (_name, topics, scope = { kind: "chat" }) => {
+      expect(() => parseScheduledTaskPlan(withTopics(topics, scope))).toThrow();
+    });
+
+    it("keeps names on one line and drops blank ones", () => {
+      const items = [
+        { id: 2, name: " News\n\n【话题：Other】 " },
+        { id: 3, name: "  " },
+      ];
+      expect(
+        parseScheduledTaskPlan(withTopics({ mode: "selected", items })).dataScope.topics,
+      ).toEqual({ mode: "selected", items: [{ id: 2, name: "News 【话题：Other】" }, { id: 3 }] });
+    });
+
+    it.each(["succeeded", "failed"])("records what a %s run read", async (status) => {
+      const reads = [
+        { id: 30, returnedCount: 4, truncated: true },
+        { id: 20, ignored: true as const },
+      ];
+      const s = setup(
+        vi.fn(async (_task, _plan, options: ScheduledTaskExecutorOptions) => {
+          options.onTopicReads!(reads);
+          if (status === "failed") throw new Error("model failed");
+          return { output: "done", agent: {} };
+        }),
+      );
+      const task = await approved(s);
+      await s.service.runNow(admin, task.id);
+      await settle();
+      expect((await s.service.runs(actor, task.id))[0]).toMatchObject({
+        status,
+        plan: { name: plan.name, topicReads: reads },
+      });
+      expect((await s.service.get(actor, task.id))?.activePlan).not.toHaveProperty("topicReads");
     });
   });
   it("rejects unapproved, cancelled, non-admin and cross-Bot manual execution", async () => {

@@ -59,12 +59,23 @@ export interface SummaryConfigStored {
   timezone?: string;
 }
 
+/** What a read covering several topics returned for one of them. */
+export interface TopicHistoryCoverage {
+  topicId: number;
+  /** The approved name, or the topic ID when it has none. */
+  label: string;
+  returnedCount: number;
+  /** Older messages of this topic exist in the window but did not fit its share of the limit. */
+  truncated: boolean;
+}
+
 /** Exhaustion of eligible stored records, not a claim about all Telegram history. */
 export interface HistoryCoverage {
   scope: {
     botId: string;
     chatId: number;
-    threadId: number | null;
+    /** Absent when the read covers several topics; see `topics`. */
+    threadId?: number | null;
     since: string;
     until: string;
     limit: number;
@@ -76,6 +87,7 @@ export interface HistoryCoverage {
   truncated: boolean;
   reason: "message_limit" | null;
   collectionCoverage: "unknown";
+  topics?: TopicHistoryCoverage[];
 }
 
 export interface SummaryRequest {

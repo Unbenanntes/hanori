@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type Database } from "@cos-tool-bot/database";
 import { sql } from "drizzle-orm";
-import { readScopedHistory } from "./scoped-history.js";
+import { readScopedHistory, readTopicHistory } from "./scoped-history.js";
 import { readScheduledTaskHistory } from "./scheduled-task-history.js";
 
 // Explicit isolated PostgreSQL only; no production schema or pgvector is required.
@@ -174,6 +174,128 @@ describe.runIf(Boolean(databaseUrl))("task history PostgreSQL isolation", () => 
       expect(result.coverage).toMatchObject({
         firstMessageAt: "2026-11-11T12:00:00.000Z",
         lastMessageAt: "2026-11-11T13:00:00.000Z",
+      });
+    });
+  });
+
+  describe("several topics", () => {
+    const chat = { botId, chatId: -1 };
+    type Fixture = Pick<Database, "select" | "execute">;
+
+    /** Messages are numbered per topic in the order they were sent, one second apart. */
+    async function busy(db: Fixture, counts: Record<string, number>) {
+      await db.execute(sql`DELETE FROM conversation_messages`);
+      for (const [threadId, count] of Object.entries(counts))
+        await db.execute(sql`INSERT INTO conversation_messages(bot_id,chat_id,role,content,user_id,user_name,meta,created_at)
+          SELECT ${botId},-1,'user',${threadId} || ':' || n,1,'User',
+            json_build_object('threadId', ${threadId === "1" ? null : Number(threadId)}::int),
+            '2026-11-11 12:00:00'::timestamp + n * interval '1 second'
+          FROM generate_series(1, ${count}::int) n`);
+    }
+    const ignore = (db: Fixture, ids: number[]) =>
+      db.execute(
+        sql`INSERT INTO bots VALUES (${botId}, ${JSON.stringify({ groupOverrides: { "-1": { ignoredTopicIds: ids } } })}::json)`,
+      );
+    const counts = (result: Awaited<ReturnType<typeof readTopicHistory>>) =>
+      Object.fromEntries(
+        result.topics.map((topic) => [topic.topicId, [topic.returnedCount, topic.truncated]]),
+      );
+
+    it("reads only the selected topics, grouped and with the privacy filter", async () => {
+      await fixture(async (db) => {
+        const result = await readTopicHistory(
+          db,
+          { ...chat, topics: [{ id: 8, name: "News" }, { id: 1 }] },
+          window,
+        );
+        expect(
+          result.topics.map((topic) => ({
+            ...topic,
+            messages: topic.messages.map((message) => message.content),
+          })),
+        ).toEqual([
+          {
+            topicId: 8,
+            label: "News",
+            returnedCount: 2,
+            truncated: false,
+            messages: ["1:topic8", "4:topic8"],
+          },
+          {
+            topicId: 1,
+            label: "话题 1",
+            returnedCount: 2,
+            truncated: false,
+            messages: ["1:main", "4:main"],
+          },
+        ]);
+        expect(result.coverage).toMatchObject({ returnedCount: 4, complete: true });
+        expect(result.coverage.scope).not.toHaveProperty("threadId");
+      });
+    });
+
+    it("reads every topic but never guesses where untagged messages belong", async () => {
+      await fixture(async (db) => {
+        const result = await readTopicHistory(db, { ...chat, topics: "all" }, window);
+        expect(counts(result)).toEqual({ 1: [2, false], 7: [2, false], 8: [2, false] });
+        expect(JSON.stringify(result.topics)).not.toContain("unknown");
+      });
+    });
+
+    it("shares the limit so that a busy topic cannot displace the others", async () => {
+      await fixture(async (db) => {
+        await busy(db, { 7: 500, 8: 3, 9: 40 });
+        const result = await readTopicHistory(
+          db,
+          { ...chat, topics: [{ id: 7 }, { id: 8 }, { id: 9 }] },
+          { ...window, limit: 30 },
+        );
+        // 8 needs 3 of its 10; the 7 it leaves are split between the others.
+        expect(result.coverage.returnedCount).toBe(30);
+        expect(counts(result)[8]).toEqual([3, false]);
+        expect([counts(result)[7]![0], counts(result)[9]![0]].sort()).toEqual([13, 14]);
+        expect(counts(result)[7]![1]).toBe(true);
+        // Newest messages, oldest first.
+        const contents = result.topics[0]!.messages.map((message) => message.content);
+        expect(contents.at(-1)).toBe("7:500");
+        expect(contents[0]).toBe(`7:${501 - contents.length}`);
+      });
+    });
+
+    it("leaves ignored topics out of names, counts and the limit", async () => {
+      await fixture(async (db) => {
+        await busy(db, { 7: 50, 8: 50, 9: 50 });
+        await ignore(db, [7]);
+        const result = await readTopicHistory(
+          db,
+          { ...chat, topics: "all" },
+          { ...window, limit: 20 },
+        );
+        expect(counts(result)).toEqual({ 8: [10, true], 9: [10, true] });
+        expect(JSON.stringify(result)).not.toContain("7:");
+      });
+    });
+
+    it("reports topics without messages, and topics the limit left empty", async () => {
+      await fixture(async (db) => {
+        await busy(db, { 1: 1, 7: 2, 8: 2 });
+        const selected = await readTopicHistory(
+          db,
+          { ...chat, topics: [{ id: 7 }, { id: 99, name: "Quiet" }] },
+          window,
+        );
+        expect(counts(selected)).toEqual({ 7: [2, false], 99: [0, false] });
+        const all = await readTopicHistory(db, { ...chat, topics: "all" }, { ...window, limit: 2 });
+        expect(all.coverage.returnedCount).toBe(2);
+        expect(Object.keys(counts(all))).toEqual(["1", "7", "8"]);
+        expect(Object.values(counts(all))).toContainEqual([0, true]);
+      });
+    });
+
+    it("returns nothing for an empty selection", async () => {
+      await fixture(async (db) => {
+        const result = await readTopicHistory(db, { ...chat, topics: [] }, window);
+        expect(result.messages).toEqual([]);
       });
     });
   });

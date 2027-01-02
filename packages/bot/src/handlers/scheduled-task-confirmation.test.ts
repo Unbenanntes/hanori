@@ -79,6 +79,23 @@ function setup() {
   return { api, port, answer, edit, send, decide, get, bindConfirmation, click };
 }
 describe("task confirmation cards", () => {
+  it.each([
+    [undefined, ["来源话题（话题 7）"]],
+    [
+      { mode: "selected" as const, items: [{ id: 30, name: "News" }, { id: 31 }, { id: 1 }] },
+      ["指定的 3 个话题", "• News（话题 30）", "• 话题 31\n", "• 话题 1（General）"],
+    ],
+    [{ mode: "all" as const }, ["全部话题（执行时已忽略的话题除外）"]],
+  ])("lists the topics that will be read (%#)", (topics, expected) => {
+    const pendingPlan = {
+      ...record.pendingPlan!,
+      dataScope: { ...record.pendingPlan!.dataScope, topics },
+    };
+    const text = scheduledTaskText({ ...record, pendingPlan });
+    for (const part of [...expected, "聊天 -42", "最近 720 小时，最多 500 条"])
+      expect(text).toContain(part);
+    expect(text).not.toContain("lookbackHours");
+  });
   it("delivers long plans losslessly in the same topic and binds only the final card", async () => {
     const s = setup();
     s.send.mockImplementation(async () => ({ message_id: 90 + s.send.mock.calls.length }));

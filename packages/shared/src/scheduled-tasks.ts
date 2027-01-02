@@ -22,15 +22,45 @@ export type TaskSchedule =
       dayOfMonth?: number;
     };
 
+export const MAX_SCHEDULED_TASK_TOPICS = 50;
+export const MAX_SCHEDULED_TASK_TOPIC_NAME_LENGTH = 128;
+/** Applies when an approved plan reads history without naming a limit. */
+export const DEFAULT_SCHEDULED_TASK_MESSAGES = 500;
+
+export interface ScheduledTaskTopic {
+  id: number;
+  /** Written by a person. Telegram gives a Bot no way to look a topic's name up. */
+  name?: string;
+}
+export type ScheduledTaskTopics =
+  | { mode: "selected"; items: ScheduledTaskTopic[] }
+  | { mode: "all" };
+/** What one run read from a topic. Without `returnedCount` the run did not read it. */
+export interface ScheduledTaskTopicRead extends ScheduledTaskTopic {
+  returnedCount?: number;
+  truncated?: boolean;
+  /** Ignored in the group settings after the plan was saved, so the run skipped it. */
+  ignored?: true;
+}
+
 export interface ScheduledTaskPlan {
   name: string;
   instructions: string;
-  dataScope: { kind: "none" | "chat"; lookbackHours?: number; maxMessages?: number };
+  dataScope: {
+    kind: "none" | "chat";
+    lookbackHours?: number;
+    maxMessages?: number;
+    /** Absent for plans that read only the topic the task belongs to. */
+    topics?: ScheduledTaskTopics;
+  };
   destination: { chatId: number; threadId?: number };
   schedule: TaskSchedule;
   agentName?: string;
   agent: AgentExecutionConfig;
 }
+
+/** The plan as it ran, with what was read from each topic of a multi-topic plan. */
+export type ScheduledTaskRunPlan = ScheduledTaskPlan & { topicReads?: ScheduledTaskTopicRead[] };
 
 export interface ScheduledTaskActor {
   botId: string;
@@ -73,7 +103,7 @@ export interface ScheduledTaskRun {
   scheduledFor: string;
   startedAt: string;
   finishedAt: string | null;
-  plan: ScheduledTaskPlan;
+  plan: ScheduledTaskRunPlan;
   agent: AgentExecutionConfig;
   output: string | null;
   error: string | null;

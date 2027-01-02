@@ -1,4 +1,8 @@
-import type { HistoryCoverage, SummaryToolResult } from "@cos-tool-bot/shared";
+import type {
+  HistoryCoverage,
+  SummaryToolResult,
+  TopicHistoryCoverage,
+} from "@cos-tool-bot/shared";
 import { buildModelProviderOptions } from "../utils/model-options.js";
 import { capturePromptConfig } from "./prompt-snapshot.js";
 import { createAiSelectionRuntime } from "../handlers/ai-selection.js";
@@ -12,6 +16,7 @@ import type {
   ScheduledTaskPlan,
 } from "@cos-tool-bot/shared";
 import {
+  DEFAULT_SCHEDULED_TASK_MESSAGES,
   DEFAULT_SUB_AGENT_MAX_STEPS,
   DEFAULT_TIMEOUT_CONFIG,
   isRichMessageEnabled,
@@ -46,6 +51,10 @@ export interface TaskHistoryMessage {
   userName?: string | null;
   role: string;
 }
+/** One topic of a multi-topic task. */
+export interface TaskTopicHistory extends TopicHistoryCoverage {
+  messages: TaskHistoryMessage[];
+}
 export interface ScheduledTaskExecutorConfig {
   taskAgentConfig?: AgentExecutionConfig;
   agentToolsConfig?: AgentToolsConfig;
@@ -62,7 +71,7 @@ export interface ScheduledTaskExecutorConfig {
     temperature?: number;
     maxOutputTokens?: number;
   };
-  /** The implementation must query only this Bot/chat/thread and respect privacy filters. */
+  /** The implementation must query only the approved Bot/chat/topics and respect privacy filters. */
   summarizeTaskHistory?: (signal?: AbortSignal) => Promise<SummaryToolResult>;
   readTaskHistory(input: {
     chatId: number;
@@ -70,7 +79,12 @@ export interface ScheduledTaskExecutorConfig {
     since: Date;
     until: Date;
     limit: number;
-  }): Promise<{ messages: TaskHistoryMessage[]; complete: boolean; coverage?: HistoryCoverage }>;
+  }): Promise<
+    ({ messages: TaskHistoryMessage[] } | { topics: TaskTopicHistory[] }) & {
+      complete: boolean;
+      coverage?: HistoryCoverage;
+    }
+  >;
 }
 export interface ScheduledTaskExecutorInput {
   api: Api;
@@ -180,6 +194,10 @@ export async function executeScheduledTask(
   try {
     const tools: Record<string, Tool> = {};
     const permitted = new Set(agent.toolNames);
+    const multiTopic = plan.dataScope.topics !== undefined;
+    const topicRule = multiTopic
+      ? "本任务读取多个话题，结果按话题分组，每组带label、实际条数returnedCount和是否截断truncated。按话题分段输出，话题名称只用label，不得猜测或改写；returnedCount为0的话题如实说明没有读到消息。工具不接受任何参数，不能读取范围外的话题。"
+      : "";
     for (const [name, candidate] of Object.entries(toolset.tools)) {
       if (name !== "read_task_history" && name !== "summarize_task_history" && permitted.has(name))
         tools[name] = candidate;
@@ -189,8 +207,10 @@ export async function executeScheduledTask(
       const since = new Date(until.getTime() - (plan.dataScope.lookbackHours ?? 24) * 3_600_000);
       tools.read_task_history = tool({
         description:
-          "读取已批准任务范围内的聊天记录；范围、话题、起止时间和数量由计划固定，不能扩大。complete仅表示当前允许范围内数据库记录已读完；false表示数量上限截断，采集/保留覆盖unknown不表示确知缺失。",
-        inputSchema: zodToAiSchema(z.object({})),
+          "读取已批准任务范围内的聊天记录；范围、话题、起止时间和数量由计划固定，不能扩大。complete仅表示当前允许范围内数据库记录已读完；false表示数量上限截断，采集/保留覆盖unknown不表示确知缺失。" +
+          topicRule,
+        // Strict only here: existing single-topic tasks keep ignoring stray arguments.
+        inputSchema: zodToAiSchema(multiTopic ? z.object({}).strict() : z.object({})),
         execute: async () => {
           signal.throwIfAborted();
           return config.readTaskHistory({
@@ -198,7 +218,7 @@ export async function executeScheduledTask(
             threadId: input.threadId,
             since,
             until,
-            limit: plan.dataScope.maxMessages ?? 500,
+            limit: plan.dataScope.maxMessages ?? DEFAULT_SCHEDULED_TASK_MESSAGES,
           });
         },
       });
@@ -210,7 +230,8 @@ export async function executeScheduledTask(
     ) {
       tools.summarize_task_history = tool({
         description:
-          "使用独立总结模型总结已批准任务的固定Bot/聊天/话题/时间窗口/数量范围，并按计划要求分块归并。仅返回摘要与coverage，不发送消息，不返回全量原文；不能扩大范围或修改要求。",
+          "使用独立总结模型总结已批准任务的固定Bot/聊天/话题/时间窗口/数量范围，并按计划要求分块归并。仅返回摘要与coverage，不发送消息，不返回全量原文；不能扩大范围或修改要求。" +
+          topicRule,
         inputSchema: zodToAiSchema(z.object({}).strict()),
         execute: async () => {
           signal.throwIfAborted();

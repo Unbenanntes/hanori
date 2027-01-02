@@ -1,3 +1,9 @@
+import {
+  DEFAULT_SCHEDULED_TASK_MESSAGES,
+  GENERAL_FORUM_TOPIC_ID,
+  type ScheduledTaskPlan,
+  type ScheduledTaskTopic,
+} from "@cos-tool-bot/shared";
 import type {
   ScheduledTaskActor,
   ScheduledTaskPort,
@@ -5,6 +11,27 @@ import type {
 } from "@cos-tool-bot/shared";
 import type { Api } from "grammy";
 import { sendConfirmationCard } from "./confirmation-card.js";
+
+function topicText({ id, name }: ScheduledTaskTopic) {
+  if (name) return `${name}（话题 ${id}）`;
+  return id === GENERAL_FORUM_TOPIC_ID ? `话题 ${id}（General）` : `话题 ${id}`;
+}
+function dataScopeText(task: ScheduledTaskRecord, { dataScope }: ScheduledTaskPlan) {
+  if (dataScope.kind === "none") return "读取范围：不读取聊天记录";
+  const { topics } = dataScope;
+  const source = task.threadId === null ? "非话题消息" : `话题 ${task.threadId}`;
+  return [
+    `读取范围：聊天 ${task.chatId}，${
+      !topics
+        ? `来源话题（${source}）`
+        : topics.mode === "all"
+          ? "全部话题（执行时已忽略的话题除外）"
+          : `指定的 ${topics.items.length} 个话题`
+    }`,
+    ...(topics?.mode === "selected" ? topics.items.map((topic) => `• ${topicText(topic)}`) : []),
+    `最近 ${dataScope.lookbackHours ?? 24} 小时，最多 ${dataScope.maxMessages ?? DEFAULT_SCHEDULED_TASK_MESSAGES} 条${topics ? "，各话题轮流分配" : ""}；只包括 Bot 已保存的消息`,
+  ].join("\n");
+}
 
 export function scheduledTaskText(task: ScheduledTaskRecord): string {
   const p = task.pendingPlan ?? task.activePlan;
@@ -17,7 +44,7 @@ export function scheduledTaskText(task: ScheduledTaskRecord): string {
     `发起人：${task.proposerName} (${task.proposerId})`,
     `计划版本：${task.pendingVersion ?? task.revision}`,
     `任务：${p.instructions}`,
-    `数据/话题范围：${JSON.stringify(p.dataScope)}；来源 ${task.chatId}${task.threadId === null ? " / 非话题消息" : ` / 话题 ${task.threadId}`}`,
+    dataScopeText(task, p),
     `发送位置：${p.destination.chatId}${p.destination.threadId === undefined ? "" : ` / 话题 ${p.destination.threadId}`}`,
     `时区：${s.timezone}`,
     `周期：${s.kind === "once" ? "一次性" : s.kind === "interval" ? `每 ${s.everySeconds} 秒` : `${s.period} ${s.hour}:${String(s.minute).padStart(2, "0")}${s.weekday === undefined ? "" : ` 星期 ${s.weekday}`}${s.dayOfMonth === undefined ? "" : ` / ${s.dayOfMonth} 日`}`}`,

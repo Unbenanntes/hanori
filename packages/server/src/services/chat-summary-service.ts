@@ -13,6 +13,7 @@ import type {
   SummaryRequest,
   SummaryToolResult,
   HistoryCoverage,
+  ScheduledTaskTopic,
 } from "@cos-tool-bot/shared";
 import { and, eq, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Logger } from "pino";
@@ -70,6 +71,8 @@ interface ManualSummaryOptions {
   signal?: AbortSignal;
   bypassCooldown?: boolean;
   threadId?: number | null;
+  /** Reads these topics in place of `threadId`. */
+  topics?: "all" | readonly ScheduledTaskTopic[];
   instructions?: string;
   window?: { since: Date; until: Date; limit: number };
   originalMessagesOnly?: boolean;
@@ -136,6 +139,7 @@ export class ChatSummaryService {
     owner?: boolean;
     originalMessagesOnly?: boolean;
     approvedWindow?: { since: Date; until: Date; limit: number };
+    approvedTopics?: "all" | readonly ScheduledTaskTopic[];
   }): Promise<SummaryToolResult> {
     const request = opts.request;
     if (
@@ -179,6 +183,7 @@ export class ChatSummaryService {
       botId: opts.botId,
       chatId: opts.chatId,
       threadId: opts.threadId,
+      topics: opts.approvedTopics,
       userId: opts.userId,
       mode,
       window,
@@ -268,6 +273,7 @@ export class ChatSummaryService {
       mode: opts.mode,
       signal: opts.signal,
       threadId: opts.threadId,
+      topics: opts.topics,
       window: opts.window,
       instructions: opts.instructions,
       originalMessagesOnly: opts.originalMessagesOnly,

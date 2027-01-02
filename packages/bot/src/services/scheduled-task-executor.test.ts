@@ -122,6 +122,43 @@ describe("task Agent execution", () => {
     });
     expect(mocks.generateText.mock.calls[1]![0].tools).toEqual({});
   });
+  it("rejects any argument that could widen a multi-topic task", async () => {
+    const settings = config();
+    settings.summarizeTaskHistory = vi.fn();
+    const topics = { mode: "selected" as const, items: [{ id: 30, name: "News" }, { id: 31 }] };
+    await executeScheduledTask({
+      api: {} as Api,
+      plan: { ...plan, dataScope: { ...plan.dataScope, topics } },
+      chatId: -1,
+      userId: 9,
+      config: settings,
+    });
+    const request = mocks.generateText.mock.calls[0]![0];
+    expect(request.messages[0].content).toContain(JSON.stringify(topics));
+    for (const name of ["read_task_history", "summarize_task_history"]) {
+      const { inputSchema, description } = request.tools[name];
+      expect(description).toContain("不得猜测");
+      expect((await inputSchema.validate({ topicId: 99 })).success).toBe(false);
+      expect((await inputSchema.validate({})).success).toBe(true);
+    }
+  });
+  it("keeps tools and prompt of single-topic tasks unchanged", async () => {
+    await executeScheduledTask({
+      api: {} as Api,
+      plan,
+      chatId: -1,
+      threadId: 7,
+      userId: 9,
+      config: config(),
+    });
+    const request = mocks.generateText.mock.calls[0]![0];
+    const { inputSchema, description } = request.tools.read_task_history;
+    expect(description).not.toContain("多个话题");
+    expect((await inputSchema.validate({ stray: 1 })).success).toBe(true);
+    expect(request.messages[0].content).toContain(
+      '批准的数据范围：{"kind":"chat","lookbackHours":2,"maxMessages":10}',
+    );
+  });
   it("disposes plugins and does not send output when model execution fails", async () => {
     mocks.generateText.mockRejectedValue(new Error("model failed"));
     await expect(

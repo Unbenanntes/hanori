@@ -1,4 +1,11 @@
-import { scheduledTasks, scheduledTaskRuns, type Database } from "@cos-tool-bot/database";
+import { bots, scheduledTasks, scheduledTaskRuns, type Database } from "@cos-tool-bot/database";
+import {
+  DEFAULT_SCHEDULED_TASK_MESSAGES,
+  IgnoredForumTopics,
+  MAX_SCHEDULED_TASK_TOPICS,
+  MAX_SCHEDULED_TASK_TOPIC_NAME_LENGTH,
+  isForumTopicId,
+} from "@cos-tool-bot/shared";
 import type {
   AgentExecutionConfig,
   ScheduledTaskActor,
@@ -8,6 +15,7 @@ import type {
   ScheduledTaskRecord,
   ScheduledTaskRun,
   ScheduledTaskStatus,
+  ScheduledTaskTopicRead,
 } from "@cos-tool-bot/shared";
 import { and, desc, eq, isNull, lte, gt, ne, or, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -45,6 +53,45 @@ const scheduleSchema = z.discriminatedUnion("kind", [
     dayOfMonth: z.number().int().optional(),
   }),
 ]);
+const topicsSchema = z.discriminatedUnion("mode", [
+  z.object({
+    mode: z.literal("selected"),
+    items: z
+      .array(
+        z.object({
+          id: z.number().refine(isForumTopicId, "Invalid topic ID"),
+          // One line: the name becomes a heading in the prompt and a list entry on the card.
+          name: z
+            .string()
+            .transform((value) => value.replace(/\s+/g, " ").trim())
+            .pipe(z.string().max(MAX_SCHEDULED_TASK_TOPIC_NAME_LENGTH))
+            .transform((value) => value || undefined)
+            .optional(),
+        }),
+      )
+      .min(1, "Select at least one topic")
+      .max(MAX_SCHEDULED_TASK_TOPICS, `Select at most ${MAX_SCHEDULED_TASK_TOPICS} topics`)
+      .refine(
+        (items) => new Set(items.map(({ id }) => id)).size === items.length,
+        "Topics must not repeat",
+      ),
+  }),
+  z.object({ mode: z.literal("all") }),
+]);
+const dataScopeSchema = z
+  .object({
+    kind: z.enum(["none", "chat"]),
+    lookbackHours: z.number().positive().optional(),
+    maxMessages: z.number().int().min(1).max(1000).optional(),
+    topics: topicsSchema.optional(),
+  })
+  .refine((scope) => scope.kind === "chat" || !scope.topics, "Topics require chat history")
+  .refine(
+    ({ topics, maxMessages }) =>
+      topics?.mode !== "selected" ||
+      topics.items.length <= (maxMessages ?? DEFAULT_SCHEDULED_TASK_MESSAGES),
+    "The message limit must be at least the number of topics",
+  );
 export class ScheduledTaskRequestError extends Error {}
 
 export function parseScheduledTaskPlan(input: unknown): ScheduledTaskPlan {
@@ -52,11 +99,7 @@ export function parseScheduledTaskPlan(input: unknown): ScheduledTaskPlan {
     .object({
       name: z.string().trim().min(1),
       instructions: z.string().trim().min(1),
-      dataScope: z.object({
-        kind: z.enum(["none", "chat"]),
-        lookbackHours: z.number().positive().optional(),
-        maxMessages: z.number().int().min(1).max(1000).optional(),
-      }),
+      dataScope: dataScopeSchema,
       destination: z.object({
         chatId: z.number().int().safe(),
         threadId: z.number().int().positive().optional(),
@@ -78,6 +121,8 @@ export function parseScheduledTaskPlan(input: unknown): ScheduledTaskPlan {
 type Row = typeof scheduledTasks.$inferSelect;
 export interface ScheduledTaskExecutorOptions {
   onAgentResolved?: (agent: AgentExecutionConfig) => Promise<void>;
+  /** Reports the topics of a multi-topic plan; the latest report is kept in the run record. */
+  onTopicReads?: (topics: ScheduledTaskTopicRead[]) => void;
   runId: string;
   signal: AbortSignal;
   trial: boolean;
@@ -197,10 +242,29 @@ export class ScheduledTaskService implements ScheduledTaskPort {
     const row = rows.find((row) => row.pendingPlan && row.expiresAt && row.expiresAt > new Date());
     return row ? record(row) : null;
   }
+  /** Later changes to the group settings are applied by each run instead. */
+  private async assertTopicsReadable(actor: ScheduledTaskActor, plan: ScheduledTaskPlan) {
+    const { topics } = plan.dataScope;
+    if (!topics) return;
+    if (actor.chatId >= 0)
+      throw new ScheduledTaskRequestError("Only group tasks can read several topics");
+    if (topics.mode === "all") return;
+    const [bot] = await this.db
+      .select({ aiConfig: bots.aiConfig })
+      .from(bots)
+      .where(eq(bots.id, actor.botId));
+    const ignoredTopics = new IgnoredForumTopics(bot?.aiConfig?.groupOverrides);
+    const ignored = topics.items.filter(({ id }) => ignoredTopics.ignores(actor.chatId, id));
+    if (ignored.length > 0)
+      throw new ScheduledTaskRequestError(
+        `Ignored in the group settings: topic ${ignored.map(({ id }) => id).join(", ")}`,
+      );
+  }
   async propose(actor: ScheduledTaskActor, plan: ScheduledTaskPlan, taskId?: string) {
     plan = parseScheduledTaskPlan(plan);
     if (!Number.isSafeInteger(plan.destination.chatId))
       throw new ScheduledTaskRequestError("Invalid destination");
+    await this.assertTopicsReadable(actor, plan);
     const expiresAt = new Date(Date.now() + 24 * 3_600_000);
     if (!taskId) {
       const [row] = await this.db
@@ -610,11 +674,15 @@ export class ScheduledTaskService implements ScheduledTaskPort {
       error: string | null = null,
       agent = plan.agent;
     let messageIds: number[] = [];
+    let topicReads: ScheduledTaskTopicRead[] | undefined;
     try {
       const result = await this.executor(task, plan, {
         runId,
         signal,
         trial,
+        onTopicReads: (topics) => {
+          topicReads = topics;
+        },
         onAgentResolved: async (resolved) => {
           agent = resolved;
           await this.db
@@ -641,6 +709,7 @@ export class ScheduledTaskService implements ScheduledTaskPort {
           error,
           agent,
           messageIds,
+          ...(topicReads ? { plan: { ...plan, topicReads } } : {}),
         })
         .where(eq(scheduledTaskRuns.id, runId));
       const [current] = await tx
