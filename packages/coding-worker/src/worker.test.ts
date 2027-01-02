@@ -391,15 +391,25 @@ describe("coding worker boundary", () => {
     [
       "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1",
       "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1/messages",
+      "global.anthropic.claude-haiku-4-5-20251001-v1:0",
     ],
-    ["https://api.anthropic.com/v1/", "https://api.anthropic.com/v1/messages"],
-    ["https://proxy.example/v1/claude", "https://proxy.example/v1/claude/v1/messages"],
-  ])("calls Anthropic's Messages API below %s", async (baseURL, expectedURL) => {
+    [
+      "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1",
+      "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1/messages",
+      "global.anthropic.claude-sonnet-4-6",
+    ],
+    ["https://api.anthropic.com/v1/", "https://api.anthropic.com/v1/messages", "claude-sonnet-5-6"],
+    [
+      "https://proxy.example/v1/claude",
+      "https://proxy.example/v1/claude/v1/messages",
+      "claude-haiku-5-5",
+    ],
+  ])("calls Anthropic's Messages API below %s", async (baseURL, expectedURL, modelId) => {
     const root = await workspaceRoot();
     const configuredJob = job();
     Object.assign(configuredJob.model, {
       baseURL,
-      id: "claude-sonnet-5-6",
+      id: modelId,
       providerFormat: "anthropic",
       capabilities: ["tool_calling", "reasoning"],
       thinking: "enabled",
@@ -453,10 +463,10 @@ describe("coding worker boundary", () => {
     expect(String(url)).toBe(expectedURL);
     expect(new Headers(init?.headers).get("x-api-key")).toBe("model-secret");
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    expect(body["model"]).toBe("claude-sonnet-5-6");
+    expect(body["model"]).toBe(modelId);
     expect(body["tools"]).not.toHaveLength(0);
     expect(JSON.stringify(body)).not.toContain("eager_input_streaming");
-    // A thinking budget would be rejected; these models think without the setting.
+    // No model rejects a request without the setting.
     expect(body["thinking"]).toBeUndefined();
   });
 });

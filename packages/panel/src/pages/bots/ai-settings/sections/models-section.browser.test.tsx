@@ -52,6 +52,20 @@ test("adds comma and newline separated model IDs and makes the first model defau
     .toHaveTextContent("Added 2 model(s); skipped 1 duplicate(s).");
 });
 
+test("adds Amazon Bedrock model IDs by hand when the provider has no model list", async () => {
+  const onModelsChange = vi.fn();
+  await renderModels({ canFetch: false, onModelsChange });
+
+  await page
+    .getByRole("textbox", { name: "Model IDs to add" })
+    .fill("global.anthropic.claude-haiku-4-5-20251001-v1:0");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+
+  expect(onModelsChange).toHaveBeenCalledWith([
+    { id: "global.anthropic.claude-haiku-4-5-20251001-v1:0", manual: true },
+  ]);
+});
+
 test("blocks removing the default model and rejects a conflicting rename", async () => {
   const models: ModelEntry[] = [{ id: "model-a" }, { id: "model-b" }];
   const onModelsChange = vi.fn();

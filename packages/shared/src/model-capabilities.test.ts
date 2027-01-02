@@ -3,12 +3,17 @@ import { isBedrockRuntimeURL } from "./ai-providers.js";
 import { inferCapabilities, stripBedrockModelPrefix } from "./model-capabilities.js";
 
 describe("Claude model IDs", () => {
-  it.each(["claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-5-6", "claude-opus-5-6"])(
-    "recognizes image input for %s",
-    (modelId) => {
-      expect(inferCapabilities(modelId)).toContain("vision");
-    },
-  );
+  it.each([
+    "claude-haiku-5-5",
+    "claude-haiku-4-5",
+    "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "claude-sonnet-4-6",
+    "global.anthropic.claude-sonnet-4-6",
+    "claude-sonnet-5-6",
+    "claude-opus-5-6",
+  ])("recognizes image input for %s", (modelId) => {
+    expect(inferCapabilities(modelId)).toContain("vision");
+  });
 
   it.each([
     "anthropic.claude-haiku-5-5",
