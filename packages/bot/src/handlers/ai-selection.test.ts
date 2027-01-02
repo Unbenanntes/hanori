@@ -112,6 +112,27 @@ describe("AiSelectionRuntime", () => {
     }
   });
 
+  it.each([
+    { providerFormat: "openai", provider: "custom.chat" },
+    { providerFormat: "gemini", provider: "google.generative-ai" },
+    { providerFormat: "anthropic", provider: "anthropic.messages" },
+  ] as const)(
+    "builds $providerFormat models with their own SDK",
+    ({ providerFormat, provider }) => {
+      const entry = { ...providers[0]!, providerFormat };
+      const selection = createAiSelectionRuntime({
+        providers: [entry],
+        activeProviderId: entry.id,
+        legacy: { ...entry, model: entry.defaultModel },
+      }).resolve();
+      expect(selection.providerFactory(selection.modelId)).toMatchObject({
+        specificationVersion: "v3",
+        provider,
+        modelId: "model-a",
+      });
+    },
+  );
+
   it("resolves the configured global active model and chat default-model semantics", () => {
     const runtime = createRuntime({
       initialSnapshot: snapshot("provider-b", "model-b-2", {

@@ -274,6 +274,22 @@ describe("BotRunService", () => {
       },
     },
     {
+      providerFormat: "anthropic",
+      thinking: "enabled",
+      thinkingBudget: 2048,
+      providerOptions: {
+        anthropic: { thinking: { type: "enabled", budgetTokens: 2048 } },
+      },
+    },
+    {
+      providerFormat: "anthropic",
+      thinking: "disabled",
+      thinkingBudget: undefined,
+      providerOptions: {
+        anthropic: { thinking: { type: "disabled" } },
+      },
+    },
+    {
       providerFormat: "gemini",
       thinking: "disabled",
       thinkingBudget: undefined,
@@ -315,10 +331,14 @@ describe("BotRunService", () => {
           providerOptions,
         }),
       );
-      if (providerFormat === "openai") {
-        const request = stream.mock.calls[0]?.[0] as { model: { provider: string } };
-        expect(request.model.provider).toBe("custom.chat");
-      }
+      const request = stream.mock.calls[0]?.[0] as { model: { provider: string } };
+      expect(request.model.provider).toBe(
+        {
+          openai: "custom.chat",
+          gemini: "google.generative-ai",
+          anthropic: "anthropic.messages",
+        }[providerFormat],
+      );
     },
   );
 

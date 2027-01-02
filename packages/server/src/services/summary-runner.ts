@@ -1,10 +1,13 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { createCachedAnthropic } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import { chatSummaries, tokenUsage } from "@cos-tool-bot/database";
 import {
   redactDiagnosticText,
+  unsupportedProviderFormat,
   type AiConfigStored,
+  type AiProviderFormat,
   type SummaryMode,
   type HistoryCoverage,
   type ScheduledTaskTopic,
@@ -223,8 +226,21 @@ interface ResolvedProvider {
   label: string;
   apiKey: string;
   baseURL: string;
-  providerFormat: "openai" | "gemini";
+  providerFormat: AiProviderFormat;
   defaultModel: string;
+}
+
+function createSummaryModelFactory({ baseURL, apiKey, providerFormat }: ResolvedProvider) {
+  switch (providerFormat) {
+    case "gemini":
+      return createGoogleGenerativeAI({ baseURL, apiKey });
+    case "anthropic":
+      return createCachedAnthropic({ baseURL, apiKey });
+    case "openai":
+      return createOpenAICompatible({ name: "custom", baseURL, apiKey });
+    default:
+      return unsupportedProviderFormat(providerFormat);
+  }
 }
 
 export type ResolveProviderResult =
@@ -477,14 +493,7 @@ ${coverage.truncated ? "数据库查询已确认达到数量上限，仅总结�
     const startedAt = Date.now();
     const aggregateUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
     try {
-      const modelFactory =
-        provider.providerFormat === "gemini"
-          ? createGoogleGenerativeAI({ baseURL: provider.baseURL, apiKey: provider.apiKey })
-          : createOpenAICompatible({
-              name: "custom",
-              baseURL: provider.baseURL,
-              apiKey: provider.apiKey,
-            });
+      const modelFactory = createSummaryModelFactory(provider);
 
       const callModel = async (
         callSystemPrompt: string,

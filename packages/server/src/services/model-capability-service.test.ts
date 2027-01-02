@@ -38,6 +38,26 @@ it("loads models nested under providers and preserves longest-prefix matching", 
   expect(service.inferCapabilities("unknown-coder")).toEqual(inferCapabilities("unknown-coder"));
 });
 
+it("recognizes Claude models behind Amazon Bedrock prefixes", async () => {
+  fetchMock.mockResolvedValue(
+    Response.json({
+      anthropic: {
+        models: {
+          "claude-haiku-5-5": {
+            tool_call: true,
+            reasoning: true,
+            modalities: { input: ["text", "image"] },
+          },
+        },
+      },
+    }),
+  );
+  await service.init();
+  for (const id of ["eu.anthropic.claude-haiku-5-5", "anthropic.claude-haiku-5-5"]) {
+    expect(service.inferCapabilities(id)).toEqual(["vision", "tool_calling", "reasoning", "code"]);
+  }
+});
+
 it("uses shared metadata for duplicate IDs and heuristics for conflicting providers", async () => {
   fetchMock.mockResolvedValue(
     Response.json({

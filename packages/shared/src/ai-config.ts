@@ -1,7 +1,12 @@
 import type { AffinityConfig } from "./affinity.js";
 import type { AgentExecutionConfig } from "./scheduled-tasks.js";
 import type { AiExecutionConfig, TimeoutConfig } from "./ai-execution.js";
-import type { AiProviderEntry, AiProviderEntryPublic, ModelEntry } from "./ai-providers.js";
+import type {
+  AiProviderEntry,
+  AiProviderEntryPublic,
+  AiProviderFormat,
+  ModelEntry,
+} from "./ai-providers.js";
 import type {
   AgentToolsConfig,
   ArtworkToolsConfig,
@@ -84,7 +89,7 @@ export interface AiConfigStored {
   /** @deprecated migrated into providers[0].defaultModel */
   model: string;
   /** @deprecated migrated into providers[0].providerFormat */
-  providerFormat?: "openai" | "gemini";
+  providerFormat?: AiProviderFormat;
   providers?: AiProviderEntry[];
   activeProviderId?: string;
   /** Selected global model. Missing values inherit the active Provider default. */
@@ -139,7 +144,7 @@ export interface AiConfigPublic {
   /** @deprecated reflects providers[activeProviderId].defaultModel */
   model: string;
   /** @deprecated reflects providers[activeProviderId].providerFormat */
-  providerFormat?: "openai" | "gemini";
+  providerFormat?: AiProviderFormat;
   providers: AiProviderEntryPublic[];
   activeProviderId?: string;
   activeModelId?: string;

@@ -415,6 +415,7 @@ export const aiSettings = {
     deleteConfirm: "Delete provider “{{provider}}”?",
     openAiCompatible: "OpenAI Compatible",
     geminiNative: "Gemini Native",
+    anthropicNative: "Anthropic Native",
     format: "Provider Format",
     defaultModel: "Default Model",
     managed: "Managing",

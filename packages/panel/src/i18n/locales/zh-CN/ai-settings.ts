@@ -403,6 +403,7 @@ export const aiSettings = {
     deleteConfirm: "确定删除服务商“{{provider}}”吗？",
     openAiCompatible: "OpenAI 兼容",
     geminiNative: "Gemini 原生",
+    anthropicNative: "Anthropic 原生",
     format: "服务商格式",
     defaultModel: "默认模型",
     managed: "正在管理",

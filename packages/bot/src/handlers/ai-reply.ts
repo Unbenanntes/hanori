@@ -56,6 +56,7 @@ import type {
   MemoryConfig,
   MediaTranscriptionPort,
   MessageConfig,
+  AiProviderFormat,
   ModelEntry,
   GitHubCodingModelConfig,
   ReplyMode,
@@ -81,6 +82,7 @@ import {
   isRichMessageEnabled,
   isStreamReplyMode,
   isTimeoutError,
+  redactDiagnosticText,
   resolveTimerMaxSeconds,
 } from "@cos-tool-bot/shared";
 import type { LanguageModel, Tool, UserModelMessage } from "ai";
@@ -229,7 +231,7 @@ export interface AiReplyConfig extends PromptSnapshotConfig {
   /** @deprecated active provider's defaultModel */
   model: string;
   /** @deprecated active provider's providerFormat */
-  providerFormat?: "openai" | "gemini";
+  providerFormat?: AiProviderFormat;
   providers?: AiProviderRuntime[];
   activeProviderId?: string;
   activeModelId?: string | null;
@@ -4036,7 +4038,10 @@ export function createAiReplyHandler(
           meta: { chatId, userId, error: err },
         });
         diagnostic({ stage: "recovery", outcome: "started" });
-        const userFacingErrMsg = formatUserFacingAiError(errMsg, modelTimedOut);
+        const userFacingErrMsg = formatUserFacingAiError(
+          redactDiagnosticText(errMsg, diagnosticSecrets),
+          modelTimedOut,
+        );
         const errorReply = `AI 回复时出错:\n${userFacingErrMsg}`;
         let recovered = false;
         try {
@@ -4322,7 +4327,10 @@ export function createAiReplyHandler(
               return;
             }
             diagnostic({ stage: "complete", outcome: "failed", code: "failed" });
-            const message = error instanceof Error ? error.message : String(error);
+            const message = redactDiagnosticText(
+              error instanceof Error ? error.message : String(error),
+              diagnosticSecrets,
+            );
             onLog?.({
               level: "error",
               message: "Scheduled AI reply failed before execution",

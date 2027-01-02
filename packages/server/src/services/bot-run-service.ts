@@ -1,11 +1,15 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { createModelFetch, createUsageAwareOpenAICompatible } from "@cos-tool-bot/bot";
+import {
+  buildModelProviderOptions,
+  createCachedAnthropic,
+  createModelFetch,
+  createUsageAwareOpenAICompatible,
+  type AiProviderRuntime,
+} from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import { botRunEvents, botRuns, bots } from "@cos-tool-bot/database";
-import type { ModelEntry } from "@cos-tool-bot/shared";
-import { DEFAULT_TIMEOUT_CONFIG } from "@cos-tool-bot/shared";
+import { DEFAULT_TIMEOUT_CONFIG, unsupportedProviderFormat } from "@cos-tool-bot/shared";
 import { and, asc, desc, eq, gt } from "drizzle-orm";
-import type { JSONValue } from "ai";
 import { streamText } from "ai";
 import type { Logger } from "pino";
 import { tryDecrypt } from "../utils/crypto.js";
@@ -21,25 +25,21 @@ export interface StartBotRunInput {
 
 export type BotRunStatus = "running" | "succeeded" | "failed";
 
-function buildProviderOptions(
-  entry: ModelEntry | undefined,
-  providerFormat: "openai" | "gemini",
-): Record<string, Record<string, JSONValue>> | undefined {
-  if (!entry?.thinking) return undefined;
-  const enabled = entry.thinking === "enabled";
-  if (providerFormat === "gemini") {
-    return {
-      google: {
-        thinkingConfig: {
-          thinkingBudget: enabled ? (entry.thinkingBudget ?? -1) : 0,
-          includeThoughts: enabled,
-        },
-      },
-    };
+function createRunModelFactory({
+  baseURL,
+  apiKey,
+  providerFormat,
+}: Pick<AiProviderRuntime, "baseURL" | "apiKey" | "providerFormat">) {
+  switch (providerFormat) {
+    case "gemini":
+      return createGoogleGenerativeAI({ baseURL, apiKey, fetch: createModelFetch() });
+    case "anthropic":
+      return createCachedAnthropic({ baseURL, apiKey });
+    case "openai":
+      return createUsageAwareOpenAICompatible({ name: "custom", baseURL, apiKey });
+    default:
+      return unsupportedProviderFormat(providerFormat);
   }
-  const thinking: Record<string, JSONValue> = { type: entry.thinking };
-  if (entry.thinkingBudget != null) thinking["budget_tokens"] = entry.thinkingBudget;
-  return { custom: { thinking } };
 }
 
 function isProviderOutputPart(type: unknown): boolean {
@@ -249,18 +249,7 @@ export class BotRunService {
           { role: "user", content: text },
         ],
       });
-      const factory =
-        provider.providerFormat === "gemini"
-          ? createGoogleGenerativeAI({
-              baseURL: provider.baseURL,
-              apiKey,
-              fetch: createModelFetch(),
-            })
-          : createUsageAwareOpenAICompatible({
-              name: "custom",
-              baseURL: provider.baseURL,
-              apiKey,
-            });
+      const factory = createRunModelFactory({ ...provider, apiKey });
       const modelEntry = (provider.models ?? config.models)?.find(
         (entry) => entry.id === provider.defaultModel,
       );
@@ -273,7 +262,7 @@ export class BotRunService {
         abortSignal,
         temperature: modelEntry?.temperature,
         maxOutputTokens: modelEntry?.maxTokens,
-        providerOptions: buildProviderOptions(modelEntry, provider.providerFormat),
+        providerOptions: buildModelProviderOptions(modelEntry, provider.providerFormat),
       });
       for await (const part of result.fullStream) {
         const record = part as unknown as Record<string, unknown>;

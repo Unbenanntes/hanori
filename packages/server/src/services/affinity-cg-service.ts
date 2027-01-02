@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { createModelFetch, PixAIClient } from "@cos-tool-bot/bot";
+import { createCachedAnthropic, createModelFetch, PixAIClient } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import {
   generationCharacters,
@@ -10,7 +10,11 @@ import {
   peopleProfiles,
 } from "@cos-tool-bot/database";
 import type { AffinityCgRecord, UserPrivacyMode } from "@cos-tool-bot/shared";
-import { getAffinityCgMilestoneMeta, resolveAffinityConfig } from "@cos-tool-bot/shared";
+import {
+  getAffinityCgMilestoneMeta,
+  resolveAffinityConfig,
+  unsupportedProviderFormat,
+} from "@cos-tool-bot/shared";
 import { generateText } from "ai";
 import { and, desc, eq } from "drizzle-orm";
 import type { Logger } from "pino";
@@ -41,22 +45,23 @@ function createLanguageModel(
   provider: NonNullable<AiConfigRuntime["activeProvider"]>,
   modelId: string,
 ) {
+  const { apiKey, baseURL, providerFormat } = provider;
   const fetch = createModelFetch();
-  if (provider.providerFormat === "gemini") {
-    const gemini = createGoogleGenerativeAI({
-      apiKey: provider.apiKey,
-      ...(provider.baseURL ? { baseURL: provider.baseURL } : {}),
-      fetch,
-    });
-    return gemini(modelId);
+  switch (providerFormat) {
+    case "gemini":
+      return createGoogleGenerativeAI({ apiKey, ...(baseURL ? { baseURL } : {}), fetch })(modelId);
+    case "anthropic":
+      return createCachedAnthropic({ apiKey, ...(baseURL ? { baseURL } : {}) })(modelId);
+    case "openai":
+      return createOpenAICompatible({
+        name: "affinity-cg-director",
+        apiKey,
+        baseURL,
+        fetch,
+      }).chatModel(modelId);
+    default:
+      return unsupportedProviderFormat(providerFormat);
   }
-  const openai = createOpenAICompatible({
-    name: "affinity-cg-director",
-    apiKey: provider.apiKey,
-    baseURL: provider.baseURL,
-    fetch,
-  });
-  return openai.chatModel(modelId);
 }
 
 function extFromMime(mimeType: string): string {

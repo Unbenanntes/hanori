@@ -59,8 +59,14 @@ test("refreshes all providers on each entry, with draft credentials and explicit
       baseURL: "https://one.example/v1",
       apiKey: "draft-key",
       modelDiscoveryPath: "/models",
+      providerFormat: "openai",
     },
-    { providerId: "two", baseURL: "https://two.example/v1", modelDiscoveryPath: "/models" },
+    {
+      providerId: "two",
+      baseURL: "https://two.example/v1",
+      modelDiscoveryPath: "/models",
+      providerFormat: "openai",
+    },
   ]);
   await view.rerender(<Harness {...props} providers={[...providers]} />);
   expect(fetchMock).toHaveBeenCalledTimes(2);

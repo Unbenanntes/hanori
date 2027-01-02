@@ -32,7 +32,7 @@ export * from "./ai-settings/web-tools.js";
 export * from "./map-tools.js";
 export * from "./image-generation.js";
 export { parseParams } from "./param-parser.js";
-export { inferCapabilities } from "./model-capabilities.js";
+export { inferCapabilities, stripBedrockModelPrefix } from "./model-capabilities.js";
 export { formatDuration } from "./format.js";
 export * from "./forum-topics.js";
 export * from "./usage-governance.js";

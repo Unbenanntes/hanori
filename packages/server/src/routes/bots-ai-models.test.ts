@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "../middleware/better-auth.js";
 import type { BotPool } from "../services/bot-pool.js";
 import type { ModelCapabilityService } from "../services/model-capability-service.js";
+import type { ProviderModelSyncService } from "../services/provider-model-sync.js";
 import { encrypt } from "../utils/crypto.js";
 import { env } from "../env.js";
 import { botsRoutes } from "./bots.js";
@@ -62,13 +63,24 @@ function routeDatabase(aiConfig: AiConfigStored | null = storedAiConfig()): Data
   } as unknown as Database;
 }
 
-function routeApp(aiConfig: AiConfigStored | null = storedAiConfig()) {
+function routeApp(
+  aiConfig: AiConfigStored | null = storedAiConfig(),
+  providerModelSyncService?: ProviderModelSyncService,
+) {
   const modelCapabilityService = {
     inferCapabilities: (modelId: string) => (modelId.includes("vision") ? ["vision"] : []),
   } as unknown as ModelCapabilityService;
   return new Hono<{ Variables: AuthVariables }>().route(
     "/api/bots",
-    botsRoutes(routeDatabase(aiConfig), {} as BotPool, modelCapabilityService),
+    botsRoutes(
+      routeDatabase(aiConfig),
+      {} as BotPool,
+      modelCapabilityService,
+      undefined,
+      undefined,
+      undefined,
+      providerModelSyncService,
+    ),
   );
 }
 
@@ -202,6 +214,57 @@ describe("provider-scoped AI model discovery", () => {
         headers: { Authorization: "Bearer draft-secret" },
       }),
     );
+  });
+
+  it.each([
+    { name: "an unsaved provider", providerId: "__new_provider", apiKey: "draft-secret" },
+    { name: "a saved provider's unsaved format", providerId: "target-provider", apiKey: undefined },
+  ])("lists models with Anthropic's headers for $name", async ({ providerId, apiKey }) => {
+    fetchMock.mockResolvedValue(Response.json({ data: [{ id: "claude-haiku-5-5" }] }));
+    const applyDiscoveredModelsToStoredProvider = vi.fn();
+
+    const response = await routeApp(storedAiConfig(), {
+      applyDiscoveredModelsToStoredProvider,
+    } as unknown as ProviderModelSyncService).request("/api/bots/bot-1/ai-models", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        providerId,
+        apiKey,
+        baseURL: "https://target.example/v1",
+        modelDiscoveryPath: "/catalog/models",
+        providerFormat: "anthropic",
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    // The tested connection is not the saved one, so its catalog is not stored.
+    expect(applyDiscoveredModelsToStoredProvider).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://target.example/v1/catalog/models?limit=1000",
+      expect.objectContaining({
+        headers: { "x-api-key": apiKey ?? "target-secret", "anthropic-version": "2023-06-01" },
+        redirect: "error",
+      }),
+    );
+  });
+
+  it("redacts the key from an Anthropic error", async () => {
+    fetchMock.mockResolvedValue(new Response("invalid x-api-key draft-secret", { status: 401 }));
+    const response = await routeApp().request("/api/bots/bot-1/ai-models", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        providerId: "__new_provider",
+        baseURL: "https://api.anthropic.com/v1/",
+        apiKey: "draft-secret",
+        modelDiscoveryPath: "/models",
+        providerFormat: "anthropic",
+      }),
+    });
+    const body = JSON.stringify(await response.json());
+    expect(body).toContain("HTTP 401");
+    expect(body).not.toContain("draft-secret");
   });
 
   it("trims draft API keys before sending the discovery request", async () => {

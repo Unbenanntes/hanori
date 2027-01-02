@@ -1159,6 +1159,8 @@ export {
   type TelegramObservationCallbacks,
 } from "./middleware/telegram-observation.js";
 export type { DataFilesConfig } from "./utils/data-files.js";
+export { createCachedAnthropic } from "./utils/anthropic.js";
+export { buildModelProviderOptions } from "./utils/model-options.js";
 export { createUsageAwareOpenAICompatible } from "./utils/openai-compatible.js";
 export { createModelFetch } from "./utils/model-fetch.js";
 export {

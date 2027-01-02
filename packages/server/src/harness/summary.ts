@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { AiProviderRuntime } from "@cos-tool-bot/bot";
+import { createCachedAnthropic, type AiProviderRuntime } from "@cos-tool-bot/bot";
+import { unsupportedProviderFormat } from "@cos-tool-bot/shared";
 import { generateText } from "ai";
 
 export type PrSummarizer = (input: {
@@ -24,22 +25,33 @@ export function summaryKey(title: string, body: string | null): string {
     .slice(0, 32);
 }
 
+type SummaryProvider = Pick<
+  AiProviderRuntime,
+  "apiKey" | "baseURL" | "defaultModel" | "providerFormat"
+>;
+
+function createSummaryModel({ apiKey, baseURL, defaultModel, providerFormat }: SummaryProvider) {
+  switch (providerFormat) {
+    case "gemini":
+      return createGoogleGenerativeAI({ baseURL, apiKey })(defaultModel);
+    case "anthropic":
+      return createCachedAnthropic({ baseURL, apiKey })(defaultModel);
+    case "openai":
+      return createOpenAICompatible({ name: "harness-summary", baseURL, apiKey })(defaultModel);
+    default:
+      return unsupportedProviderFormat(providerFormat);
+  }
+}
+
 /** Uses the harness Bot's active AI provider; any failure falls back to the PR title upstream. */
 export function createPrSummarizer(
-  resolveProvider: () => Promise<Pick<
-    AiProviderRuntime,
-    "apiKey" | "baseURL" | "defaultModel" | "providerFormat"
-  > | null>,
+  resolveProvider: () => Promise<SummaryProvider | null>,
 ): PrSummarizer {
   return async ({ title, body }) => {
     const provider = await resolveProvider();
     if (!provider) return null;
-    const { apiKey, baseURL, defaultModel, providerFormat } = provider;
     const result = await generateText({
-      model:
-        providerFormat === "gemini"
-          ? createGoogleGenerativeAI({ baseURL, apiKey })(defaultModel)
-          : createOpenAICompatible({ name: "harness-summary", baseURL, apiKey })(defaultModel),
+      model: createSummaryModel(provider),
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         {

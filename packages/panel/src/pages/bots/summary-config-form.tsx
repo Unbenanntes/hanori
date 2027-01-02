@@ -15,6 +15,7 @@ import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Trans, useTranslation } from "react-i18next";
+import { PROVIDER_FORMAT_LABELS } from "./ai-settings/provider-format";
 
 interface DefaultsData {
   systemPrompt: string;
@@ -36,6 +37,7 @@ export function SummaryConfigForm({
   onCancel: () => void;
 }) {
   const { t } = useTranslation("bots");
+  const { t: tAiSettings } = useTranslation("aiSettings");
   const isEdit = !!config;
 
   const [chatId, setChatId] = useState(config ? String(config.chatId) : "");
@@ -274,7 +276,7 @@ export function SummaryConfigForm({
             </option>
             {providers.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.label} ({p.providerFormat})
+                {p.label} ({tAiSettings(PROVIDER_FORMAT_LABELS[p.providerFormat])})
               </option>
             ))}
           </Select>

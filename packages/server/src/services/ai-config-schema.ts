@@ -1,4 +1,5 @@
 import {
+  AI_PROVIDER_FORMATS,
   AI_SETTING_BOUNDS,
   clampToBounds,
   DEFAULT_CONVERSATION_CONFIG,
@@ -118,7 +119,7 @@ export const aiConfigSchema = z
     apiKey: z.string().optional(),
     baseURL: z.string(),
     model: z.string(),
-    providerFormat: z.enum(["openai", "gemini"]).optional(),
+    providerFormat: z.enum(AI_PROVIDER_FORMATS).optional(),
     systemPrompt: z.string(),
     behavioralPrompt: z.string().optional(),
     groupBehavioralPrompt: z.string().optional(),
@@ -532,7 +533,7 @@ export const aiConfigSchema = z
           apiKey: z.string().optional(),
           baseURL: z.string().min(1),
           modelDiscoveryPath: modelDiscoveryPathSchema.optional(),
-          providerFormat: z.enum(["openai", "gemini"]),
+          providerFormat: z.enum(AI_PROVIDER_FORMATS),
           defaultModel: z.string().trim(),
           excludedModelIds: z.array(z.string().trim().min(1)).optional(),
           models: z

@@ -18,6 +18,7 @@ import {
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PROVIDER_FORMAT_LABELS } from "../provider-format";
 
 export function ImageOcrConfigSection({
   config,
@@ -71,7 +72,7 @@ export function ImageOcrConfigSection({
                 },
                 ...providers.map((provider) => ({
                   value: provider.id,
-                  label: `${provider.label} (${provider.providerFormat})`,
+                  label: `${provider.label} (${t(PROVIDER_FORMAT_LABELS[provider.providerFormat])})`,
                 })),
               ]}
             />

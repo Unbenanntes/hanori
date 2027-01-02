@@ -1,6 +1,11 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import type { ModelEntry } from "@cos-tool-bot/shared";
+import {
+  unsupportedProviderFormat,
+  type AiProviderFormat,
+  type ModelEntry,
+} from "@cos-tool-bot/shared";
 import type { LanguageModel } from "ai";
+import { createCachedAnthropic } from "../utils/anthropic.js";
 import { createReasoningCompatibleModelFactory } from "../utils/responses-compatibility.js";
 import { createModelFetch } from "../utils/model-fetch.js";
 
@@ -9,7 +14,7 @@ export interface AiProviderRuntime {
   label: string;
   apiKey: string;
   baseURL: string;
-  providerFormat: "openai" | "gemini";
+  providerFormat: AiProviderFormat;
   defaultModel: string;
   models?: ModelEntry[];
 }
@@ -56,7 +61,7 @@ interface AiSelectionRuntimeConfig {
   legacy: {
     apiKey: string;
     baseURL: string;
-    providerFormat: "openai" | "gemini";
+    providerFormat: AiProviderFormat;
     model: string;
     models?: ModelEntry[];
   };
@@ -80,16 +85,17 @@ export interface AiSelectionRuntime {
 }
 
 function defaultProviderFactory(provider: AiProviderRuntime): AiModelFactory {
-  return provider.providerFormat === "gemini"
-    ? createGoogleGenerativeAI({
-        baseURL: provider.baseURL,
-        apiKey: provider.apiKey,
-        fetch: createModelFetch(),
-      })
-    : createReasoningCompatibleModelFactory({
-        baseURL: provider.baseURL,
-        apiKey: provider.apiKey,
-      });
+  const { baseURL, apiKey, providerFormat } = provider;
+  switch (providerFormat) {
+    case "gemini":
+      return createGoogleGenerativeAI({ baseURL, apiKey, fetch: createModelFetch() });
+    case "anthropic":
+      return createCachedAnthropic({ baseURL, apiKey });
+    case "openai":
+      return createReasoningCompatibleModelFactory({ baseURL, apiKey });
+    default:
+      return unsupportedProviderFormat(providerFormat);
+  }
 }
 
 function freezeSnapshot(snapshot: AiSelectionSnapshot): Readonly<AiSelectionSnapshot> {

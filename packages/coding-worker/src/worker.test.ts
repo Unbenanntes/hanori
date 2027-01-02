@@ -386,6 +386,79 @@ describe("coding worker boundary", () => {
     expect(model.contextWindow).toBe(128_000);
     expect(model.maxTokens).toBe(12_000);
   });
+
+  it.each([
+    [
+      "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1",
+      "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1/messages",
+    ],
+    ["https://api.anthropic.com/v1/", "https://api.anthropic.com/v1/messages"],
+    ["https://proxy.example/v1/claude", "https://proxy.example/v1/claude/v1/messages"],
+  ])("calls Anthropic's Messages API below %s", async (baseURL, expectedURL) => {
+    const root = await workspaceRoot();
+    const configuredJob = job();
+    Object.assign(configuredJob.model, {
+      baseURL,
+      id: "claude-sonnet-5-6",
+      providerFormat: "anthropic",
+      capabilities: ["tool_calling", "reasoning"],
+      thinking: "enabled",
+    });
+    const fetchMock = vi.fn<typeof globalThis.fetch>(
+      async () =>
+        new Response(
+          [
+            {
+              type: "message_start",
+              message: {
+                id: "msg_offline",
+                type: "message",
+                role: "assistant",
+                model: "offline",
+                content: [],
+                usage: { input_tokens: 1, output_tokens: 1 },
+              },
+            },
+            {
+              type: "content_block_start",
+              index: 0,
+              content_block: { type: "text", text: "" },
+            },
+            {
+              type: "content_block_delta",
+              index: 0,
+              delta: { type: "text_delta", text: "Finished." },
+            },
+            { type: "content_block_stop", index: 0 },
+            {
+              type: "message_delta",
+              delta: { stop_reason: "end_turn" },
+              usage: { output_tokens: 2 },
+            },
+            { type: "message_stop" },
+          ]
+            .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const result = await runPiJob(configuredJob, path.join(root, "workspace"));
+      expect(result.summary).toBe("Finished.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(expectedURL);
+    expect(new Headers(init?.headers).get("x-api-key")).toBe("model-secret");
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    expect(body["model"]).toBe("claude-sonnet-5-6");
+    expect(body["tools"]).not.toHaveLength(0);
+    expect(JSON.stringify(body)).not.toContain("eager_input_streaming");
+    // A thinking budget would be rejected; these models think without the setting.
+    expect(body["thinking"]).toBeUndefined();
+  });
 });
 import { createHmac } from "node:crypto";
 

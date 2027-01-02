@@ -1,6 +1,10 @@
 import type { PrepareStepFunction, PrepareStepResult, Tool } from "ai";
 
-/** Leave a text-only step after collecting results or breaking a repeated Skill failure loop. */
+/**
+ * Leave a text-only step after collecting results or breaking a repeated Skill failure loop.
+ * The tool definitions stay in the call: model recovery knows which provider serves the
+ * request and drops them where an unused tool list has no benefit.
+ */
 export function prepareFinalAnswerStep<TOOLS extends Record<string, Tool>>(
   maxSteps: number,
   prepareStep?: PrepareStepFunction<TOOLS>,
@@ -18,7 +22,7 @@ export function prepareFinalAnswerStep<TOOLS extends Record<string, Tool>>(
     );
     const finish = (prepared: PrepareStepResult<TOOLS>): PrepareStepResult<TOOLS> =>
       skillRetryLimit || (maxSteps >= 2 && options.stepNumber >= maxSteps - 1)
-        ? { ...prepared, toolChoice: "none", activeTools: [] }
+        ? { ...prepared, toolChoice: "none" }
         : prepared;
     const prepared = prepareStep?.(options);
     return prepared && "then" in prepared ? prepared.then(finish) : finish(prepared);

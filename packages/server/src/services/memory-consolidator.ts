@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { createModelFetch } from "@cos-tool-bot/bot";
+import { createCachedAnthropic, createModelFetch, type AiProviderRuntime } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import {
   botMemories,
@@ -22,6 +22,7 @@ import {
   DEFAULT_MEMORY_CONSOLIDATION_CONFIG,
   includesUnscopedPersonalMemories,
   resolveAffinityConfig,
+  unsupportedProviderFormat,
 } from "@cos-tool-bot/shared";
 import { APICallError, generateText } from "ai";
 import {
@@ -561,6 +562,27 @@ export function resolveConsolidationModel(config: AiConfigStored, runtime: AiCon
     throw new MemoryReviewError("Configured consolidation model unavailable", 503);
   }
   return { provider, modelId };
+}
+
+function createConsolidationModel(
+  {
+    baseURL,
+    apiKey,
+    providerFormat,
+  }: Pick<AiProviderRuntime, "baseURL" | "apiKey" | "providerFormat">,
+  modelId: string,
+) {
+  const settings = { baseURL, apiKey, fetch: createModelFetch() };
+  switch (providerFormat) {
+    case "gemini":
+      return createGoogleGenerativeAI(settings)(modelId);
+    case "anthropic":
+      return createCachedAnthropic({ baseURL, apiKey })(modelId);
+    case "openai":
+      return createOpenAICompatible({ ...settings, name: "custom" })(modelId);
+    default:
+      return unsupportedProviderFormat(providerFormat);
+  }
 }
 
 export class MemoryConsolidator {
@@ -1510,17 +1532,8 @@ export class MemoryConsolidator {
       config,
       toAiConfigRuntime(config, encryptionKey),
     );
-    const settings = {
-      baseURL: provider.baseURL,
-      apiKey: provider.apiKey,
-      fetch: createModelFetch(),
-    };
-    const factory =
-      provider.providerFormat === "gemini"
-        ? createGoogleGenerativeAI(settings)
-        : createOpenAICompatible({ ...settings, name: "custom" });
     const result = await generateText({
-      model: factory(modelId),
+      model: createConsolidationModel(provider, modelId),
       maxRetries: 0,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       abortSignal: signal,
