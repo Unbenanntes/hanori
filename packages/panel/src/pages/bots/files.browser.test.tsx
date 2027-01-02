@@ -64,9 +64,10 @@ test("edits and saves a file with the bundled editor", async () => {
   await vi.waitFor(() => expect(background()).not.toBe(light));
 
   await userEvent.click(document.querySelector(".view-lines")!);
-  await userEvent.keyboard("{Control>}{End}{/Control} ");
+  // A space would request completions, and Monaco throws if they arrive after the editor is gone.
+  await userEvent.keyboard("{Control>}{End}{/Control}{Enter}");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await vi.waitFor(() => expect(saved).toEqual(['{ "first": 1 } ']));
+  await vi.waitFor(() => expect(saved).toEqual(['{ "first": 1 }\n']));
 });
 
 test("centers the hint in the editor area while no file is open", async () => {
