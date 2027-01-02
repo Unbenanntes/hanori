@@ -16,6 +16,10 @@ export const common = {
     light: "浅色",
     dark: "深色",
   },
+  build: {
+    version: "当前部署版本：{{version}}",
+    builtAt: "构建于 {{time}}",
+  },
   common: {
     add: "添加",
     back: "返回",

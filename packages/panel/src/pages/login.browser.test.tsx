@@ -93,6 +93,36 @@ test("exposes public documentation links before authentication", async () => {
     .toHaveAttribute("href", "/docs/changelog/");
 });
 
+test("shows the deployed version before sign-in, also on a narrow screen", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (url) =>
+    url === "/api/build-info"
+      ? Response.json({
+          ok: true,
+          data: {
+            release: "1.2.3",
+            commitsSinceRelease: 15,
+            commit: "0123456789abcdef0123456789abcdef01234567",
+            builtAt: "2030-01-02T03:04:00Z",
+          },
+        })
+      : new Response(null, { status: 404 }),
+  );
+  await page.viewport(320, 844);
+  try {
+    await render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    await expect
+      .element(page.getByText("v1.2.3+15 · 0123456 · built Jan 2, 2030, 3:04 AM"))
+      .toBeVisible();
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  } finally {
+    await page.viewport(1024, 768);
+  }
+});
+
 test("switches the companion copy without losing credentials on a narrow screen", async () => {
   await page.viewport(320, 844);
   try {
@@ -204,7 +234,13 @@ test("lines the sign-in card up with the artwork on wide screens", async () => {
 
 test("offers Google sign-in only when the server has it turned on", async () => {
   const methods = vi.spyOn(window, "fetch");
-  methods.mockResolvedValueOnce(Response.json({ ok: true, data: { google: false } }));
+  const answer = (google: boolean) =>
+    methods.mockImplementation(async (url) =>
+      url === "/api/authz/sign-in-methods"
+        ? Response.json({ ok: true, data: { google } })
+        : new Response(null, { status: 404 }),
+    );
+  answer(false);
   const view = await render(
     <MemoryRouter>
       <LoginPage />
@@ -215,7 +251,7 @@ test("offers Google sign-in only when the server has it turned on", async () => 
   await expect.element(page.getByRole("button", { name: "Google" })).not.toBeInTheDocument();
   await view.unmount();
 
-  methods.mockResolvedValueOnce(Response.json({ ok: true, data: { google: true } }));
+  answer(true);
   authMocks.signInSocial.mockResolvedValueOnce({
     data: null,
     error: { code: "GOOGLE_SIGN_IN_DISABLED", status: 403 },

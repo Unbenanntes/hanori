@@ -16,6 +16,10 @@ export const common = {
     light: "Light",
     dark: "Dark",
   },
+  build: {
+    version: "Deployed version: {{version}}",
+    builtAt: "built {{time}}",
+  },
   common: {
     add: "Add",
     back: "Back",

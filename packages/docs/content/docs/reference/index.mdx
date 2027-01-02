@@ -55,6 +55,12 @@ GET /api/health/ready
 
 产品 SemVer 版本由根 `package.json` 管理，运行时同时通过 `APP_VERSION` 或健康接口暴露完整 Git commit SHA。前者对应发布说明，后者用于定位线上代码；报障时请一并提供两者及发生时间。
 
+`GET /api/build-info` 无需登录，返回 `release`（SemVer 版本）、`commitsSinceRelease`（发行版之后的提交数，`0` 表示正好是该发行版）、`commit` 和 `builtAt`（镜像构建时间），登录页和侧栏用它显示版本。构建时没有记录的字段为 `null`：
+
+- 构建时间和版本由 Docker 构建自动写入，不需要配置。
+- 提交数只在构建参数 `COMMITS_SINCE_RELEASE` 有值时显示，仓库的 Deploy 工作流会自动计算。
+- 构建参数 `SOURCE_REPOSITORY`（`owner/name`）让系统诊断里的提交链接到 GitHub。
+
 ## 数据库与迁移约定
 
 Schema 定义在 `packages/database`，迁移按顺序执行。改动 Schema 后生成并审查 SQL 迁移文件，**不要**修改已部署的迁移或手工删迁移记录。embedding 维度、加密密钥与数据库密码属于部署级参数，未做好备份前不要直接改动。

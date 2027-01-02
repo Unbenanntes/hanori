@@ -1,5 +1,8 @@
 import { Hono } from "hono";
+import { UNKNOWN_BUILD, type BuildInfo } from "../build-info.js";
 import type { RuntimeHealthReader } from "../runtime-health.js";
+
+const PROCESS_STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
 
 type Probe = (signal: AbortSignal) => Promise<boolean>;
 export interface DiagnosticChecks {
@@ -39,6 +42,7 @@ export function systemDiagnosticsRoutes(
   baseURL: string,
   runtime: RuntimeHealthReader,
   checks?: DiagnosticChecks,
+  build: BuildInfo = UNKNOWN_BUILD,
 ) {
   return new Hono().get("/diagnostics", async (c) => {
     c.header("Cache-Control", "no-store");
@@ -62,6 +66,8 @@ export function systemDiagnosticsRoutes(
       ok: true as const,
       data: {
         version,
+        build,
+        startedAt: PROCESS_STARTED_AT,
         status,
         mode: mode === "production" || mode === "test" ? mode : "development",
         databaseReady: database === "reachable",

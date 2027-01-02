@@ -1,4 +1,5 @@
 import { sidebarCollapsedAtom, sidebarOpenAtom } from "@/atoms/sidebar";
+import { BuildVersion } from "@/components/build-version";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { HanoriMark } from "@/components/hanori-mark";
@@ -944,6 +945,12 @@ function AppLayoutContent() {
               )}
             />
           </button>
+          <BuildVersion
+            className={cn(
+              "text-muted-foreground truncate px-2 pt-1 text-xs",
+              showCollapsed && "md:hidden",
+            )}
+          />
           {accountOpen && (
             <div
               id="sidebar-account-menu"

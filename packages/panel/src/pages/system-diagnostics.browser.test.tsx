@@ -7,6 +7,13 @@ import SystemDiagnosticsPage from "./system-diagnostics";
 
 const healthy = {
   version: "a".repeat(40),
+  build: {
+    release: "1.2.3",
+    commitsSinceRelease: 15,
+    builtAt: "2030-01-02T03:04:00Z",
+    repository: "example/project",
+  },
+  startedAt: "2030-01-02T05:06:00Z",
   mode: "production",
   status: "ready",
   databaseReady: true,
@@ -52,6 +59,12 @@ test("refreshes healthy diagnostics and explains warnings and failed services", 
   vi.stubGlobal("fetch", fetch);
   await render(<SystemDiagnosticsPage />);
   await expect.element(page.getByText(healthy.version)).toBeVisible();
+  await expect.element(page.getByText("15 commits after v1.2.3")).toBeVisible();
+  await expect
+    .element(page.getByRole("link", { name: healthy.version }))
+    .toHaveAttribute("href", `https://github.com/example/project/commit/${healthy.version}`);
+  await expect.element(page.getByText("Jan 2, 2030, 3:04 AM")).toBeVisible();
+  await expect.element(page.getByText("Jan 2, 2030, 5:06 AM")).toBeVisible();
   expect(page.getByText("Healthy", { exact: true }).elements()).toHaveLength(12);
   await page.getByRole("button", { name: "Refresh" }).click();
   await expect.element(page.getByText(/After the first owner login/)).toBeVisible();

@@ -56,7 +56,10 @@ COPY --from=deps /app/packages/docs/node_modules ./packages/docs/node_modules
 COPY --from=deps /app/packages/coding-worker/node_modules ./packages/coding-worker/node_modules
 COPY . .
 ARG APP_VERSION=""
-RUN APP_VERSION="$APP_VERSION" node scripts/write-deployment-version.mjs
+ARG COMMITS_SINCE_RELEASE=""
+ARG SOURCE_REPOSITORY=""
+RUN APP_VERSION="$APP_VERSION" COMMITS_SINCE_RELEASE="$COMMITS_SINCE_RELEASE" \
+  SOURCE_REPOSITORY="$SOURCE_REPOSITORY" node scripts/write-deployment-version.mjs
 ARG DOCS_SITE_URL=""
 RUN DOCS_SITE_URL="$DOCS_SITE_URL" pnpm -r build
 
@@ -87,7 +90,7 @@ COPY --from=builder /app/packages/bot/package.json ./packages/bot/
 COPY --from=builder /app/packages/bot/dist ./packages/bot/dist
 COPY --from=builder /app/packages/server/package.json ./packages/server/
 COPY --from=builder /app/packages/server/dist ./packages/server/dist
-COPY --from=builder /app/deployment-version ./deployment-version
+COPY --from=builder /app/deployment-version /app/build-info.json ./
 
 # Copy panel build output as static files for Hono to serve
 COPY --from=builder /app/packages/panel/dist ./public

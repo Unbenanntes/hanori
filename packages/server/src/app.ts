@@ -81,6 +81,7 @@ import type { ImageGenerationService } from "./services/image-generation-service
 import type { ImageMcpConnectionService } from "./services/image-mcp-connection-service.js";
 import type { UsageGovernor } from "./services/usage-governor.js";
 import { securityHeaders, staticCacheControl } from "./http-policy.js";
+import { UNKNOWN_BUILD, type BuildInfo } from "./build-info.js";
 import type { RuntimeHealthReader } from "./runtime-health.js";
 import { EngagementSampleService } from "./services/engagement-sample-service.js";
 
@@ -122,6 +123,7 @@ interface AppOptions {
   memoryConsolidationPreview?: MemoryConsolidationPreviewPort;
   engagementSampleService?: EngagementSampleService;
   runtimeHealth: RuntimeHealthReader;
+  buildInfo?: BuildInfo;
   quoteRenderer?: { available(): Promise<boolean> };
   harness?: HarnessWebhookHandler;
   /** Absent when HARNESS_CONFIG_PATH is unset; the admin API then reports `enabled: false`. */
@@ -159,6 +161,7 @@ export function createApp(options: AppOptions) {
     memoryConsolidationPreview,
     engagementSampleService: providedEngagementSampleService,
     runtimeHealth,
+    buildInfo = UNKNOWN_BUILD,
     harness,
     harnessAdmin = new HarnessAdmin(null),
   } = options;
@@ -388,12 +391,30 @@ export function createApp(options: AppOptions) {
     .route("/api/plugins", pluginRoutes(options.pluginManager, options.mediaJobs))
     .route("/api/mcp-servers", mcpServerRoutes(db, mcpClientManager, encryptionKey))
     .use("/api/system/*", requireAppAccess(auth, db), requireRoles(ownerOrAdmin))
-    .route("/api/system", systemDiagnosticsRoutes(baseURL, runtimeHealth, options.diagnostics))
+    .route(
+      "/api/system",
+      systemDiagnosticsRoutes(baseURL, runtimeHealth, options.diagnostics, buildInfo),
+    )
     .route("/api/mobile", mobilePublicRoutes({ runtimeHealth, auth }))
     .use("/api/mobile/overview", requireAppAccess(auth, db))
     .use("/api/mobile/pairing-codes", requireAppAccess(auth, db))
     .use("/api/mobile/bots/*", requireAppAccess(auth, db))
     .route("/api/mobile", mobileAuthedRoutes({ auth, db, botPool, timerRegistry, runtimeHealth }))
+    // Public like the health endpoints, which already report the commit: the sign-in page shows it.
+    .get("/api/build-info", (c) => {
+      const { version } = runtimeHealth.snapshot();
+      const { release, commitsSinceRelease, builtAt } = buildInfo;
+      c.header("Cache-Control", "no-store");
+      return c.json({
+        ok: true as const,
+        data: {
+          release,
+          commitsSinceRelease,
+          commit: version === "unknown" ? null : version,
+          builtAt,
+        },
+      });
+    })
     .get("/api/health", (c) => c.json({ ok: true as const }))
     .get("/api/health/live", (c) => {
       const { version } = runtimeHealth.snapshot();

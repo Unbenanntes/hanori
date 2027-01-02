@@ -74,6 +74,7 @@ import { ImageMcpPlatformService } from "./services/image-mcp-platform.js";
 import { ImageGenerationService } from "./services/image-generation-service.js";
 import { BotConfiguredGeneralImageBackend } from "./services/general-image-backend.js";
 import { ChatAiSelectionRuntimeRegistry } from "./services/chat-ai-selection-runtime-registry.js";
+import { readBuildInfo } from "./build-info.js";
 import { resolveDeploymentVersion, RuntimeHealth } from "./runtime-health.js";
 import {
   EngagementSampleCleaner,
@@ -676,6 +677,7 @@ const app = createApp({
   memoryConsolidationPreview: memoryConsolidator,
   engagementSampleService,
   runtimeHealth,
+  buildInfo: readBuildInfo(),
   diagnostics: {
     database: async (signal) => {
       const query = dbClient`select 1`;

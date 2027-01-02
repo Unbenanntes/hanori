@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { formatBuildTime } from "@/lib/build-info";
 import { client } from "@/lib/client";
 
 async function readDiagnostics(signal: AbortSignal) {
@@ -11,6 +12,8 @@ async function readDiagnostics(signal: AbortSignal) {
   if (!response.ok) throw new Error(String(response.status));
   return (await response.json()).data;
 }
+
+type DiagnosticsBuild = Awaited<ReturnType<typeof readDiagnostics>>["build"];
 
 const variants = {
   healthy: "success",
@@ -26,15 +29,16 @@ function Check({
   fix,
 }: {
   label: string;
-  status: keyof typeof variants;
-  detail?: string;
+  /** Absent for plain facts that cannot be right or wrong. */
+  status?: keyof typeof variants;
+  detail?: ReactNode;
   fix?: string;
 }) {
   const { t } = useTranslation("auth");
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-3">
       <span className="font-medium">{label}</span>
-      <Badge variant={variants[status]}>{t(`diagnostics.${status}`)}</Badge>
+      {status && <Badge variant={variants[status]}>{t(`diagnostics.${status}`)}</Badge>}
       {detail && (
         <code className="text-muted-foreground col-span-2 text-sm break-all">{detail}</code>
       )}
@@ -57,8 +61,16 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export default function SystemDiagnosticsPage() {
-  const { t } = useTranslation("auth");
+  const { t, i18n } = useTranslation("auth");
+  const time = (value: string | null) =>
+    value ? formatBuildTime(value, i18n.resolvedLanguage ?? "en") : t("diagnostics.unknown");
   const d = (key: string) => t(`diagnostics.${key}`);
+  const releaseText = ({ release, commitsSinceRelease: count }: DiagnosticsBuild) =>
+    !release
+      ? d("unknown")
+      : count
+        ? t("diagnostics.commitsSinceRelease", { version: `v${release}`, count })
+        : `v${release}`;
   const [generation, setGeneration] = useState(0);
   const [data, setData] = useState<Awaited<ReturnType<typeof readDiagnostics>>>();
   const [error, setError] = useState("");
@@ -98,12 +110,30 @@ export default function SystemDiagnosticsPage() {
       {data && (
         <>
           <Section title={d("deployment")}>
+            <Check label={d("release")} detail={releaseText(data.build)} />
             <Check
               label={d("version")}
               status={data.version === "unknown" ? "warning" : "healthy"}
-              detail={data.version === "unknown" ? d("unknown") : data.version}
+              detail={
+                data.version === "unknown" ? (
+                  d("unknown")
+                ) : data.build.repository ? (
+                  <a
+                    className="underline"
+                    href={`https://github.com/${data.build.repository}/commit/${data.version}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {data.version}
+                  </a>
+                ) : (
+                  data.version
+                )
+              }
               fix={d("versionFix")}
             />
+            <Check label={d("builtAt")} detail={time(data.build.builtAt)} />
+            <Check label={d("startedAt")} detail={time(data.startedAt)} />
             <Check
               label={d("runtime")}
               status={data.status === "ready" ? "healthy" : "warning"}
