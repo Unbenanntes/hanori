@@ -54,7 +54,8 @@ function heuristicCapabilities(modelId: string): ModelCapability[] {
     lower.includes("gemini") ||
     lower.includes("claude-3") ||
     lower.includes("claude-sonnet") ||
-    lower.includes("claude-opus")
+    lower.includes("claude-opus") ||
+    lower.includes("claude-haiku")
   ) {
     caps.push("vision");
   }
@@ -107,7 +108,16 @@ function heuristicCapabilities(modelId: string): ModelCapability[] {
   return [...new Set(caps)];
 }
 
-export function inferCapabilities(modelId: string): ModelCapability[] {
+/**
+ * Drop Amazon Bedrock's vendor and optional region prefix, so
+ * `eu.anthropic.claude-haiku-5-5` is recognized as `claude-haiku-5-5`.
+ */
+export function stripBedrockModelPrefix(modelId: string): string {
+  return modelId.replace(/^(?:[a-z]{2,}(?:-[a-z]+)*\.)?anthropic\.(?=claude)/, "");
+}
+
+export function inferCapabilities(rawModelId: string): ModelCapability[] {
+  const modelId = stripBedrockModelPrefix(rawModelId);
   // Try exact match first
   if (KNOWN_CAPABILITIES[modelId]) {
     return KNOWN_CAPABILITIES[modelId];

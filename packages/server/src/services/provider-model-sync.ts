@@ -1,7 +1,7 @@
 import type { Database } from "@cos-tool-bot/database";
 import { bots } from "@cos-tool-bot/database";
-import type { ModelCapability, ModelEntry } from "@cos-tool-bot/shared";
-import { syncProviderModels } from "@cos-tool-bot/shared";
+import type { AiProviderFormat, ModelCapability, ModelEntry } from "@cos-tool-bot/shared";
+import { syncProviderModels, unsupportedProviderFormat } from "@cos-tool-bot/shared";
 import { eq } from "drizzle-orm";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -104,10 +104,34 @@ async function readSafeUpstreamError(response: Response, apiKey: string): Promis
   }
 }
 
+function modelDiscoveryHeaders(
+  providerFormat: AiProviderFormat,
+  apiKey: string,
+): Record<string, string> {
+  switch (providerFormat) {
+    case "anthropic":
+      return { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
+    case "openai":
+    case "gemini":
+      return { Authorization: `Bearer ${apiKey}` };
+    default:
+      return unsupportedProviderFormat(providerFormat);
+  }
+}
+
+/** Anthropic lists 20 models per page by default; 1000 is its maximum. */
+function withPageLimit(discoveryURL: string, providerFormat: AiProviderFormat): string {
+  if (providerFormat !== "anthropic") return discoveryURL;
+  const url = new URL(discoveryURL);
+  if (!url.searchParams.has("limit")) url.searchParams.set("limit", "1000");
+  return url.toString();
+}
+
 export async function fetchUpstreamProviderModels(options: {
   baseURL: string;
   apiKey: string;
   modelDiscoveryPath: string;
+  providerFormat: AiProviderFormat;
   modelCapabilityService: Pick<ModelCapabilityService, "inferCapabilities">;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
@@ -124,8 +148,8 @@ export async function fetchUpstreamProviderModels(options: {
   }
 
   try {
-    const res = await fetchImpl(discoveryURL, {
-      headers: { Authorization: `Bearer ${options.apiKey}` },
+    const res = await fetchImpl(withPageLimit(discoveryURL, options.providerFormat), {
+      headers: modelDiscoveryHeaders(options.providerFormat, options.apiKey),
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -357,6 +381,7 @@ export class ProviderModelSyncService {
           baseURL: provider.baseURL,
           apiKey,
           modelDiscoveryPath: discoveryPath,
+          providerFormat: provider.providerFormat,
           modelCapabilityService: this.options.modelCapabilityService,
           timeoutMs: opts.timeoutMs ?? INTERACTIVE_MODEL_SYNC_TIMEOUT_MS,
           fetchImpl: this.options.fetchImpl,

@@ -8,7 +8,12 @@ import {
 } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import { bots, memoryConsolidationState } from "@cos-tool-bot/database";
-import { isForumTopicId, type AiConfigStored, type BotWithStatus } from "@cos-tool-bot/shared";
+import {
+  AI_PROVIDER_FORMATS,
+  isForumTopicId,
+  type AiConfigStored,
+  type BotWithStatus,
+} from "@cos-tool-bot/shared";
 import { zValidator } from "@hono/zod-validator";
 import { and, asc, count, eq, ilike } from "drizzle-orm";
 import { Hono, type Context } from "hono";
@@ -311,6 +316,7 @@ const aiModelsSchema = z.object({
   baseURL: z.string().url().optional(),
   apiKey: z.string().optional(),
   modelDiscoveryPath: modelDiscoveryPathSchema.optional(),
+  providerFormat: z.enum(AI_PROVIDER_FORMATS).optional(),
 });
 
 function automaticGroupImpressions(config: AiConfigStored | null) {
@@ -1332,7 +1338,12 @@ export function botsRoutes(
             normalizeBaseURLForComparison(storedProvider.baseURL);
         const changedDiscoveryPath =
           body.modelDiscoveryPath !== undefined && body.modelDiscoveryPath !== storedDiscoveryPath;
-        isDraftConnectionOverride = Boolean(draftApiKey || changedBaseURL || changedDiscoveryPath);
+        const changedFormat =
+          body.providerFormat !== undefined &&
+          body.providerFormat !== storedProvider.providerFormat;
+        isDraftConnectionOverride = Boolean(
+          draftApiKey || changedBaseURL || changedDiscoveryPath || changedFormat,
+        );
         if (changedBaseURL && !draftApiKey) {
           return c.json(
             {
@@ -1386,6 +1397,7 @@ export function botsRoutes(
         baseURL,
         apiKey,
         modelDiscoveryPath,
+        providerFormat: body.providerFormat ?? storedProvider?.providerFormat ?? "openai",
         modelCapabilityService,
       });
       if (!fetched.ok) {

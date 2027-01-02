@@ -7,9 +7,11 @@ import {
   DEFAULT_OCR_MAX_DESCRIPTION_LENGTH,
   DEFAULT_OCR_PROMPT,
   DEFAULT_OCR_TIMEOUT_MS,
+  unsupportedProviderFormat,
 } from "@cos-tool-bot/shared";
 import { generateText } from "ai";
 import type { AiProviderRuntime } from "../handlers/ai-reply.js";
+import { createCachedAnthropic } from "../utils/anthropic.js";
 
 export interface OcrLogger {
   debug: (obj: unknown, msg?: string) => void;
@@ -129,6 +131,19 @@ export function sanitizeOcrErrorForLog(err: unknown): Record<string, unknown> {
   return out;
 }
 
+function createOcrModelFactory({ baseURL, apiKey, providerFormat }: AiProviderRuntime) {
+  switch (providerFormat) {
+    case "gemini":
+      return createGoogleGenerativeAI({ baseURL, apiKey });
+    case "anthropic":
+      return createCachedAnthropic({ baseURL, apiKey });
+    case "openai":
+      return createOpenAICompatible({ name: "custom", baseURL, apiKey });
+    default:
+      return unsupportedProviderFormat(providerFormat);
+  }
+}
+
 export async function describeImages(opts: DescribeImagesOptions): Promise<OcrResult[]> {
   const {
     botId,
@@ -191,14 +206,7 @@ export async function describeImages(opts: DescribeImagesOptions): Promise<OcrRe
     "Image OCR starting",
   );
 
-  const modelFactory =
-    provider.providerFormat === "gemini"
-      ? createGoogleGenerativeAI({ baseURL: provider.baseURL, apiKey: provider.apiKey })
-      : createOpenAICompatible({
-          name: "custom",
-          baseURL: provider.baseURL,
-          apiKey: provider.apiKey,
-        });
+  const modelFactory = createOcrModelFactory(provider);
 
   const results: OcrResult[] = [];
   for (let i = 0; i < images.length; i++) {

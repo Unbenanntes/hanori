@@ -201,4 +201,46 @@ describe("ProviderModelSyncService", () => {
     await expect(service.syncProvider("bot-1", "provider-a")).resolves.toBe(false);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
+
+  const syncWith = (provider: Partial<NonNullable<AiConfigStored["providers"]>[number]>) => {
+    const config = makeStoredConfig();
+    Object.assign(config.providers![0]!, provider);
+    const fetchImpl = vi.fn(async () => Response.json({ data: [{ id: "claude-haiku-5-5" }] }));
+    const logger = { warn: vi.fn() };
+    const service = new ProviderModelSyncService({
+      db: createDbHarness(config).db,
+      encryptionKey: ENCRYPTION_KEY,
+      modelCapabilityService: { inferCapabilities: () => [] },
+      withAiConfigLock: async (_botId, op) => op(),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      logger: logger as never,
+    });
+    return { run: service.syncProvider("bot-1", "provider-a"), fetchImpl, logger };
+  };
+
+  it("lists an Anthropic provider's models with its own headers and the largest page", async () => {
+    const { run, fetchImpl } = syncWith({
+      providerFormat: "anthropic",
+      baseURL: "https://api.anthropic.com/v1/",
+    });
+    await expect(run).resolves.toBe(true);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api.anthropic.com/v1/models?limit=1000",
+      expect.objectContaining({
+        headers: { "x-api-key": "secret-key", "anthropic-version": "2023-06-01" },
+        redirect: "error",
+      }),
+    );
+  });
+
+  it("skips a provider without a discovery path without a request or a warning", async () => {
+    const { run, fetchImpl, logger } = syncWith({
+      providerFormat: "anthropic",
+      baseURL: "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1",
+      modelDiscoveryPath: "",
+    });
+    await expect(run).resolves.toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,6 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { createModelFetch } from "@cos-tool-bot/bot";
+import { createCachedAnthropic, createModelFetch } from "@cos-tool-bot/bot";
 import type { Database } from "@cos-tool-bot/database";
 import {
   affinityEvents,
@@ -24,6 +24,7 @@ import {
   formatAffinityInlineBadge,
   getAffinityCgMilestoneMeta,
   resolveAffinityConfig,
+  unsupportedProviderFormat,
 } from "@cos-tool-bot/shared";
 import { generateText } from "ai";
 import { and, desc, eq, isNotNull, isNull, or } from "drizzle-orm";
@@ -125,22 +126,23 @@ function createLanguageModel(
   provider: NonNullable<AiConfigRuntime["activeProvider"]>,
   modelId: string,
 ) {
+  const { apiKey, baseURL, providerFormat } = provider;
   const fetch = createModelFetch();
-  if (provider.providerFormat === "gemini") {
-    const gemini = createGoogleGenerativeAI({
-      apiKey: provider.apiKey,
-      ...(provider.baseURL ? { baseURL: provider.baseURL } : {}),
-      fetch,
-    });
-    return gemini(modelId);
+  switch (providerFormat) {
+    case "gemini":
+      return createGoogleGenerativeAI({ apiKey, ...(baseURL ? { baseURL } : {}), fetch })(modelId);
+    case "anthropic":
+      return createCachedAnthropic({ apiKey, ...(baseURL ? { baseURL } : {}) })(modelId);
+    case "openai":
+      return createOpenAICompatible({
+        name: "affinity-lightweight",
+        apiKey,
+        baseURL,
+        fetch,
+      }).chatModel(modelId);
+    default:
+      return unsupportedProviderFormat(providerFormat);
   }
-  const openai = createOpenAICompatible({
-    name: "affinity-lightweight",
-    apiKey: provider.apiKey,
-    baseURL: provider.baseURL,
-    fetch,
-  });
-  return openai.chatModel(modelId);
 }
 
 function formatCardHeader(params: {

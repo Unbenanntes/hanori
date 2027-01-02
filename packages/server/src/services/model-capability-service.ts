@@ -1,5 +1,5 @@
 import type { ModelCapability } from "@cos-tool-bot/shared";
-import { inferCapabilities as heuristicInfer } from "@cos-tool-bot/shared";
+import { inferCapabilities as heuristicInfer, stripBedrockModelPrefix } from "@cos-tool-bot/shared";
 import type { Logger } from "pino";
 import { z } from "zod";
 
@@ -138,9 +138,10 @@ export class ModelCapabilityService {
     return [...new Set(caps)];
   }
 
-  inferCapabilities(modelId: string): ModelCapability[] {
+  inferCapabilities(rawModelId: string): ModelCapability[] {
     // 1. Exact match from API cache
-    const exact = this.cache.get(modelId);
+    const modelId = stripBedrockModelPrefix(rawModelId);
+    const exact = this.cache.get(rawModelId) ?? this.cache.get(modelId);
     if (exact) return exact;
 
     // 2. Prefix match (e.g. "gpt-4o-2024-11-20" → "gpt-4o").

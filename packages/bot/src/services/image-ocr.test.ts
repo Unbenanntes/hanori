@@ -1,5 +1,39 @@
-import { describe, expect, it } from "vitest";
-import { sanitizeOcrErrorForLog } from "./image-ocr.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createOfflineAnthropic } from "../utils/anthropic-test-helpers.js";
+import { describeImages, sanitizeOcrErrorForLog } from "./image-ocr.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("describes an image through a native Anthropic provider", async () => {
+  const { fetch, requests } = createOfflineAnthropic([
+    { content: [{ type: "text", text: "a cat" }] },
+  ]);
+  vi.stubGlobal("fetch", fetch);
+  const results = await describeImages({
+    botId: "bot",
+    chatId: 1,
+    images: [{ buffer: Buffer.from("pixels"), mimeType: "image/png" }],
+    config: { enabled: true, cooldownSeconds: 0 },
+    providers: [
+      {
+        id: "claude",
+        label: "Claude",
+        apiKey: "offline-key",
+        baseURL: "https://api.anthropic.com/v1/",
+        providerFormat: "anthropic",
+        defaultModel: "claude-haiku-5-5",
+      },
+    ],
+    activeProviderId: "claude",
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+  });
+  expect(results).toEqual([expect.objectContaining({ description: "a cat" })]);
+  expect(requests[0]!.headers.get("x-api-key")).toBe("offline-key");
+  expect(requests[0]!.body.messages[0]!.content[1]).toMatchObject({
+    type: "image",
+    source: { type: "base64", media_type: "image/png" },
+  });
+});
 
 describe("sanitizeOcrErrorForLog", () => {
   it("projects provider errors without persisting response payloads or recursive causes", () => {

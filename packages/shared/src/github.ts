@@ -1,11 +1,11 @@
-import type { ModelCapability, ModelEntry } from "./ai-providers.js";
+import type { AiProviderFormat, ModelCapability, ModelEntry } from "./ai-providers.js";
 
 /** Runtime model configuration passed to the isolated coding worker for one tool call. */
 export interface GitHubCodingModelConfig {
   apiKey: string;
   baseURL: string;
   id: string;
-  providerFormat: "openai" | "gemini";
+  providerFormat: AiProviderFormat;
   maxTokens?: number;
   capabilities: ModelCapability[];
   thinking?: ModelEntry["thinking"];

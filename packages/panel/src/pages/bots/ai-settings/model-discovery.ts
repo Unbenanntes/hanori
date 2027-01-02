@@ -66,6 +66,7 @@ export async function fetchProviderModels(
         baseURL: provider.baseURL || undefined,
         apiKey: apiKey.trim() || undefined,
         modelDiscoveryPath: modelDiscoveryPath(provider),
+        providerFormat: provider.providerFormat,
       },
     },
     { init: { signal } },

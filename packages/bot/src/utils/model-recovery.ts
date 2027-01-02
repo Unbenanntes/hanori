@@ -9,6 +9,7 @@ import {
 } from "ai";
 import {
   DEFAULT_MODEL_RECOVERY,
+  type AiProviderFormat,
   type BotLogEntry,
   type ModelRecoveryConfig,
 } from "@cos-tool-bot/shared";
@@ -19,11 +20,13 @@ type CallOptions = Parameters<Model["doStream"]>[0];
 type StreamResult = Awaited<ReturnType<Model["doStream"]>>;
 type StreamPart = StreamResult["stream"] extends ReadableStream<infer Part> ? Part : never;
 
+type ProviderMetadata = NonNullable<CallOptions["providerOptions"]>;
+
 export interface RecoverySelection {
   model: LanguageModel;
   modelId: string;
   providerId: string;
-  providerFormat?: "openai" | "gemini";
+  providerFormat?: AiProviderFormat;
   temperature?: number;
   maxTokens?: number;
   providerOptions?: CallOptions["providerOptions"];
@@ -88,6 +91,35 @@ function retryable(error: unknown): boolean {
     ) ||
     GATEWAY_TRANSIENT_ERROR_RE.test(error.message)
   );
+}
+
+/**
+ * Claude requires every thinking block of a tool loop back in its original order, and only
+ * the account that produced a block can read it. Record which provider each block came from.
+ */
+const REASONING_SOURCE = "modelRecovery";
+
+function markReasoning(
+  metadata: ProviderMetadata | undefined,
+  selection: RecoverySelection,
+): ProviderMetadata {
+  return { ...metadata, [REASONING_SOURCE]: { providerId: selection.providerId } };
+}
+
+/** Leave out thinking from another provider; its text, tool calls and results stay. */
+function promptFor(prompt: CallOptions["prompt"], selection: RecoverySelection) {
+  const readable =
+    selection.providerFormat === "anthropic" ? selection.providerId : /* unmarked */ undefined;
+  return prompt.flatMap((message): CallOptions["prompt"] => {
+    if (message.role !== "assistant") return [message];
+    const content = message.content.filter(
+      (part) =>
+        part.type !== "reasoning" ||
+        part.providerOptions?.[REASONING_SOURCE]?.["providerId"] === readable,
+    );
+    if (content.length === message.content.length) return [message];
+    return content.length > 0 ? [{ ...message, content }] : [];
+  });
 }
 
 /** One recovery budget per turn; replay only a model request, never the agent/tool loop. */
@@ -220,6 +252,12 @@ export function createModelRecovery(options: {
     requestNumber++;
     return {
       ...params,
+      prompt: promptFor(params.prompt, current),
+      // Claude's cache covers the tool definitions and its tool history needs them, so the
+      // final answer keeps the list. Other formats get the text-only request they had.
+      ...(params.toolChoice?.type === "none" && current.providerFormat !== "anthropic"
+        ? { tools: [] }
+        : {}),
       temperature: current.temperature,
       maxOutputTokens: current.maxTokens,
       providerOptions: current.providerOptions,
@@ -243,7 +281,17 @@ export function createModelRecovery(options: {
     async doGenerate(params) {
       while (true) {
         try {
-          return await target().doGenerate(callParams(params));
+          const selection = current;
+          const result = await target().doGenerate(callParams(params));
+          if (selection.providerFormat !== "anthropic") return result;
+          return {
+            ...result,
+            content: result.content.map((part) =>
+              part.type === "reasoning"
+                ? { ...part, providerMetadata: markReasoning(part.providerMetadata, selection) }
+                : part,
+            ),
+          };
         } catch (error) {
           if (!(await recover(error, false, "model", params.abortSignal))) throw error;
         }
@@ -282,16 +330,31 @@ export function createModelRecovery(options: {
                 return;
               }
               if (next.value.type === "error") throw next.value.error;
-              if (!exposed) {
-                if (
-                  next.value.type === "raw" ||
-                  next.value.type === "reasoning-start" ||
-                  next.value.type === "reasoning-delta" ||
-                  next.value.type === "reasoning-end"
-                ) {
-                  // Thinking/raw chunks have not exposed visible reply text or tool effects yet.
-                  continue;
+              const isReasoning =
+                next.value.type === "reasoning-start" ||
+                next.value.type === "reasoning-delta" ||
+                next.value.type === "reasoning-end";
+              if (isReasoning && streamSelection.providerFormat === "anthropic") {
+                const part = next.value as Extract<StreamPart, { type: "reasoning-start" }>;
+                // A later chunk's metadata replaces an earlier one's, so mark each that has any.
+                const marked =
+                  part.type === "reasoning-start" || part.providerMetadata
+                    ? {
+                        ...part,
+                        providerMetadata: markReasoning(part.providerMetadata, streamSelection),
+                      }
+                    : part;
+                if (exposed) {
+                  controller.enqueue(marked);
+                  return;
                 }
+                // Not visible yet, so a failure may still retry; release it in order with the reply.
+                pending.push(marked);
+                continue;
+              }
+              if (!exposed) {
+                // Thinking/raw chunks have not exposed visible reply text or tool effects yet.
+                if (next.value.type === "raw" || isReasoning) continue;
                 if (next.value.type === "text-delta" && next.value.delta === "") {
                   continue;
                 }
@@ -300,7 +363,8 @@ export function createModelRecovery(options: {
                   next.value.type === "response-metadata" ||
                   next.value.type === "text-start"
                 ) {
-                  if (pending.length < 8) pending.push(next.value);
+                  if (streamSelection.providerFormat === "anthropic" || pending.length < 8)
+                    pending.push(next.value);
                   continue;
                 }
               }

@@ -11,7 +11,7 @@ export interface CodingWorkerJob {
     apiKey: string;
     baseURL: string;
     id: string;
-    providerFormat: "openai" | "gemini";
+    providerFormat: "openai" | "gemini" | "anthropic";
     maxTokens?: number;
     capabilities: ReadonlyArray<
       "vision" | "tool_calling" | "web_search" | "reasoning" | "long_context" | "code"
@@ -42,6 +42,12 @@ export interface CodingWorkerOptions {
   ) => Promise<CodingWorkerResult>;
   onJobAccepted?: (request: Request) => void;
 }
+
+const PI_APIS = {
+  openai: "openai-completions",
+  gemini: "google-generative-ai",
+  anthropic: "anthropic-messages",
+} as const satisfies Record<CodingWorkerJob["model"]["providerFormat"], string>;
 
 const MAX_REQUEST_BYTES = 256 * 1024;
 const MAX_TASK_CHARS = 20_000;
@@ -129,7 +135,8 @@ function validateJob(value: unknown): CodingWorkerJob {
     !model.baseURL ||
     typeof model.id !== "string" ||
     !model.id ||
-    (model.providerFormat !== "openai" && model.providerFormat !== "gemini") ||
+    !model.providerFormat ||
+    !Object.hasOwn(PI_APIS, model.providerFormat) ||
     !Array.isArray(model.capabilities)
   ) {
     throw new Error("A valid model configuration is required");
@@ -210,7 +217,8 @@ export async function createPiRuntime(
     await import("@earendil-works/pi-coding-agent");
   signal?.throwIfAborted();
   const provider = "cos-tool-bot-runtime";
-  const api = job.model.providerFormat === "gemini" ? "google-generative-ai" : "openai-completions";
+  const isAnthropic = job.model.providerFormat === "anthropic";
+  const api = PI_APIS[job.model.providerFormat];
   const modelRuntime = await ModelRuntime.create({
     authPath: path.join(agentDir, "auth.json"),
     modelsPath: path.join(agentDir, "models.json"),
@@ -219,19 +227,29 @@ export async function createPiRuntime(
   signal?.throwIfAborted();
   modelRuntime.registerProvider(provider, {
     name: "Cos Tool Bot Runtime",
-    baseUrl: job.model.baseURL,
+    // Pi appends `/v1/messages` itself.
+    baseUrl: isAnthropic ? job.model.baseURL.replace(/\/v1\/*$/, "") : job.model.baseURL,
     api,
     models: [
       {
         id: job.model.id,
         name: job.model.id,
         api,
+        // Pi would send a thinking budget, which current Claude models reject. Without the
+        // setting they think on their own.
         reasoning:
-          job.model.capabilities.includes("reasoning") && job.model.thinking !== "disabled",
+          !isAnthropic &&
+          job.model.capabilities.includes("reasoning") &&
+          job.model.thinking !== "disabled",
         input: job.model.capabilities.includes("vision") ? ["text", "image"] : ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: job.model.capabilities.includes("long_context") ? 128_000 : 32_000,
         maxTokens: job.model.maxTokens ?? 8_192,
+        // Some Claude models on Bedrock reject the per-tool eager_input_streaming field.
+        // Adaptive thinking needs no beta header to think between tool calls.
+        ...(isAnthropic
+          ? { compat: { supportsEagerToolInputStreaming: false, forceAdaptiveThinking: true } }
+          : {}),
       },
     ],
   });

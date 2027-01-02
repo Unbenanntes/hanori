@@ -15,6 +15,7 @@ import type {
   BotLogEntry,
   BotMemoryCallbacks,
   BotMemoryConfig,
+  AiProviderFormat,
   ConversationCallbacks,
   ConversationConfig,
   ConversationRole,
@@ -76,7 +77,7 @@ export interface ContinueChatSelection {
   model: LanguageModel;
   modelId: string;
   providerId: string;
-  providerFormat?: "openai" | "gemini";
+  providerFormat?: AiProviderFormat;
   temperature?: number;
   maxTokens?: number;
   providerOptions?: Record<string, Record<string, JSONValue>>;

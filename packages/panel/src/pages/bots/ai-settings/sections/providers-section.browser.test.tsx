@@ -129,3 +129,88 @@ test("preserves a customized discovery path when switching provider formats", as
     }),
   ]);
 });
+
+function renderNewProvider() {
+  const onProvidersChange = vi.fn();
+  render(
+    <ProvidersSection
+      providers={[]}
+      draftApiKeys={{}}
+      onProvidersChange={onProvidersChange}
+      onActiveProviderChange={vi.fn()}
+      onManagedProviderChange={vi.fn()}
+      onDraftApiKeyChange={vi.fn()}
+    />,
+  );
+  return onProvidersChange;
+}
+
+async function chooseFormat(name: string) {
+  await page.getByRole("combobox", { name: "Provider Format" }).click();
+  await page.getByRole("option", { name }).click();
+}
+
+test("fills in the official address of the chosen format for a new provider", async () => {
+  const onProvidersChange = renderNewProvider();
+  await page.getByRole("button", { name: "Add Provider" }).click();
+
+  await chooseFormat("Gemini Native");
+  await expect
+    .element(page.getByPlaceholder("https://generativelanguage.googleapis.com/v1beta"))
+    .toHaveValue("https://generativelanguage.googleapis.com/v1beta");
+
+  await chooseFormat("Anthropic Native");
+  await expect
+    .element(page.getByPlaceholder("https://api.anthropic.com/v1/"))
+    .toHaveValue("https://api.anthropic.com/v1/");
+
+  await page.getByPlaceholder("OpenAI", { exact: true }).fill("Claude");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  expect(onProvidersChange).toHaveBeenCalledWith([
+    expect.objectContaining({
+      label: "Claude",
+      providerFormat: "anthropic",
+      baseURL: "https://api.anthropic.com/v1/",
+      modelDiscoveryPath: "/models",
+    }),
+  ]);
+});
+
+test("keeps an edited address and turns discovery off for a new Bedrock provider", async () => {
+  const bedrockURL = "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1";
+  renderNewProvider();
+  await page.getByRole("button", { name: "Add Provider" }).click();
+  await page.getByPlaceholder("https://api.openai.com/v1/").fill(bedrockURL);
+  await expect.element(page.getByLabelText("Model discovery path")).toHaveValue("");
+
+  await chooseFormat("Anthropic Native");
+  await expect
+    .element(page.getByPlaceholder("https://api.anthropic.com/v1/"))
+    .toHaveValue(bedrockURL);
+  await expect.element(page.getByLabelText("Model discovery path")).toHaveValue("");
+});
+
+test("switches an existing provider to Anthropic without touching its other settings", async () => {
+  const provider: AiProviderEntryPublic = {
+    ...providers[0]!,
+    baseURL: "https://api.anthropic.com/v1/",
+    models: [{ id: "default-model", label: "Custom", capabilities: ["vision"] }],
+    excludedModelIds: ["removed"],
+  };
+  const onProvidersChange = vi.fn();
+  render(
+    <ProvidersSection
+      providers={[provider]}
+      activeProviderId={provider.id}
+      managedProviderId={provider.id}
+      draftApiKeys={{}}
+      onProvidersChange={onProvidersChange}
+      onActiveProviderChange={vi.fn()}
+      onManagedProviderChange={vi.fn()}
+      onDraftApiKeyChange={vi.fn()}
+    />,
+  );
+
+  await chooseFormat("Anthropic Native");
+  expect(onProvidersChange).toHaveBeenCalledWith([{ ...provider, providerFormat: "anthropic" }]);
+});

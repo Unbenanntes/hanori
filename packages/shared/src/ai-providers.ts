@@ -18,6 +18,27 @@ export interface ModelEntry {
   manual?: boolean;
 }
 
+/** API format a provider speaks. Selecting a model SDK or auth header must handle every value. */
+export const AI_PROVIDER_FORMATS = ["openai", "gemini", "anthropic"] as const;
+
+export type AiProviderFormat = (typeof AI_PROVIDER_FORMATS)[number];
+
+/** Keeps format switches exhaustive: adding a format fails type checking at every call site. */
+export function unsupportedProviderFormat(providerFormat: never): never {
+  throw new Error(`Unsupported AI provider format: ${String(providerFormat)}`);
+}
+
+/** Amazon Bedrock's runtime endpoint serves Claude's Messages API but has no model list. */
+export function isBedrockRuntimeURL(baseURL: string): boolean {
+  try {
+    return /^bedrock-runtime(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?$/.test(
+      new URL(baseURL).hostname,
+    );
+  } catch {
+    return false;
+  }
+}
+
 export interface AiProviderEntry {
   id: string;
   label: string;
@@ -25,7 +46,7 @@ export interface AiProviderEntry {
   baseURL: string;
   /** Relative model discovery path. Undefined preserves the legacy `/models` behavior. */
   modelDiscoveryPath?: string;
-  providerFormat: "openai" | "gemini";
+  providerFormat: AiProviderFormat;
   defaultModel: string;
   models?: ModelEntry[];
   /** Model IDs explicitly removed by the owner; discovery must not add them back. */
@@ -39,7 +60,7 @@ export interface AiProviderEntryPublic {
   baseURL: string;
   /** Relative model discovery path. Undefined preserves the legacy `/models` behavior. */
   modelDiscoveryPath?: string;
-  providerFormat: "openai" | "gemini";
+  providerFormat: AiProviderFormat;
   defaultModel: string;
   models?: ModelEntry[];
   excludedModelIds?: string[];

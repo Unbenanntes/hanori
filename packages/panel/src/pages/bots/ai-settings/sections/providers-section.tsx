@@ -3,7 +3,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SelectMenu } from "@/components/ui/select-menu";
-import type { AiProviderEntryPublic } from "@cos-tool-bot/shared";
+import {
+  AI_PROVIDER_FORMATS,
+  type AiProviderEntryPublic,
+  type AiProviderFormat,
+} from "@cos-tool-bot/shared";
 import {
   Check,
   ChevronDown,
@@ -15,20 +19,23 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  DEFAULT_BASE_URLS,
+  defaultDiscoveryPath,
+  PROVIDER_FORMAT_LABELS,
+  toProviderFormat,
+  updateNewConnection,
+} from "../provider-format";
 
 export interface ProviderFormDraft {
   id?: string;
   label: string;
   baseURL: string;
-  providerFormat: "openai" | "gemini";
+  providerFormat: AiProviderFormat;
   defaultModel: string;
   modelDiscoveryPath: string;
   apiKey: string;
   hasApiKey: boolean;
-}
-
-function defaultDiscoveryPath(format: "openai" | "gemini") {
-  return format === "openai" ? "/models" : "";
 }
 
 export function ProvidersSection({
@@ -59,6 +66,10 @@ export function ProvidersSection({
     managedProviderId ?? activeProviderId ?? null,
   );
   const { t } = useTranslation("aiSettings");
+  const formatOptions = AI_PROVIDER_FORMATS.map((format) => ({
+    value: format,
+    label: t(PROVIDER_FORMAT_LABELS[format]),
+  }));
 
   const updateProvider = (id: string, updates: Partial<AiProviderEntryPublic>) => {
     onProvidersChange(providers.map((p) => (p.id === id ? { ...p, ...updates } : p)));
@@ -66,13 +77,12 @@ export function ProvidersSection({
 
   const updateProviderFormat = (
     provider: AiProviderEntryPublic,
-    providerFormat: "openai" | "gemini",
+    providerFormat: AiProviderFormat,
   ) => {
     const updates: Partial<AiProviderEntryPublic> = { providerFormat };
-    const currentPath =
-      provider.modelDiscoveryPath ?? defaultDiscoveryPath(provider.providerFormat);
-    if (currentPath === defaultDiscoveryPath(provider.providerFormat)) {
-      updates.modelDiscoveryPath = defaultDiscoveryPath(providerFormat);
+    const defaultPath = defaultDiscoveryPath(provider.providerFormat, provider.baseURL);
+    if ((provider.modelDiscoveryPath ?? defaultPath) === defaultPath) {
+      updates.modelDiscoveryPath = defaultDiscoveryPath(providerFormat, provider.baseURL);
     }
     updateProvider(provider.id, updates);
   };
@@ -171,11 +181,7 @@ export function ProvidersSection({
                     )}
                   </span>
                   <span className="text-muted-foreground mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
-                    <span>
-                      {p.providerFormat === "openai"
-                        ? t("providers.openAiCompatible")
-                        : t("providers.geminiNative")}
-                    </span>
+                    <span>{t(PROVIDER_FORMAT_LABELS[p.providerFormat])}</span>
                     {p.defaultModel && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -211,14 +217,9 @@ export function ProvidersSection({
                     <SelectMenu
                       className="border-input bg-card flex h-9 w-full rounded-md border px-2 text-sm"
                       value={p.providerFormat}
-                      onValueChange={(value) =>
-                        updateProviderFormat(p, value as "openai" | "gemini")
-                      }
+                      onValueChange={(value) => updateProviderFormat(p, toProviderFormat(value))}
                       ariaLabel={t("providers.format")}
-                      options={[
-                        { value: "openai", label: t("providers.openAiCompatible") },
-                        { value: "gemini", label: t("providers.geminiNative") },
-                      ]}
+                      options={formatOptions}
                     />
                   </div>
                   <div className="space-y-1">
@@ -228,7 +229,7 @@ export function ProvidersSection({
                     <Input
                       value={p.baseURL}
                       onChange={(e) => updateProvider(p.id, { baseURL: e.target.value })}
-                      placeholder="https://api.openai.com/v1/"
+                      placeholder={DEFAULT_BASE_URLS[p.providerFormat]}
                       className="h-9 text-sm"
                     />
                   </div>
@@ -248,7 +249,9 @@ export function ProvidersSection({
                       {t("providers.discoveryPath")}
                     </label>
                     <Input
-                      value={p.modelDiscoveryPath ?? defaultDiscoveryPath(p.providerFormat)}
+                      value={
+                        p.modelDiscoveryPath ?? defaultDiscoveryPath(p.providerFormat, p.baseURL)
+                      }
                       aria-label={t("providers.discoveryPath")}
                       onChange={(e) => updateProvider(p.id, { modelDiscoveryPath: e.target.value })}
                       placeholder="/models"
@@ -324,31 +327,23 @@ export function ProvidersSection({
                 <SelectMenu
                   className="border-input flex h-8 w-full rounded-md border bg-transparent px-2 text-sm"
                   value={newDraft.providerFormat}
-                  onValueChange={(value) => {
-                    const providerFormat = value as "openai" | "gemini";
-                    const currentPathIsDefault =
-                      newDraft.modelDiscoveryPath === defaultDiscoveryPath(newDraft.providerFormat);
-                    setNewDraft({
-                      ...newDraft,
-                      providerFormat,
-                      modelDiscoveryPath: currentPathIsDefault
-                        ? defaultDiscoveryPath(providerFormat)
-                        : newDraft.modelDiscoveryPath,
-                    });
-                  }}
+                  onValueChange={(value) =>
+                    setNewDraft(
+                      updateNewConnection(newDraft, { providerFormat: toProviderFormat(value) }),
+                    )
+                  }
                   ariaLabel={t("providers.format")}
-                  options={[
-                    { value: "openai", label: t("providers.openAiCompatible") },
-                    { value: "gemini", label: t("providers.geminiNative") },
-                  ]}
+                  options={formatOptions}
                 />
               </div>
               <div className="space-y-1">
                 <label className="text-muted-foreground text-xs">{t("common.baseUrl")}</label>
                 <Input
                   value={newDraft.baseURL}
-                  onChange={(e) => setNewDraft({ ...newDraft, baseURL: e.target.value })}
-                  placeholder="https://api.openai.com/v1/"
+                  onChange={(e) =>
+                    setNewDraft(updateNewConnection(newDraft, { baseURL: e.target.value }))
+                  }
+                  placeholder={DEFAULT_BASE_URLS[newDraft.providerFormat]}
                   className="h-8 text-sm"
                 />
               </div>
@@ -409,10 +404,10 @@ export function ProvidersSection({
 function emptyDraft(): ProviderFormDraft {
   return {
     label: "",
-    baseURL: "https://api.openai.com/v1/",
+    baseURL: DEFAULT_BASE_URLS.openai,
     providerFormat: "openai",
     defaultModel: "",
-    modelDiscoveryPath: "/models",
+    modelDiscoveryPath: defaultDiscoveryPath("openai", DEFAULT_BASE_URLS.openai),
     apiKey: "",
     hasApiKey: false,
   };

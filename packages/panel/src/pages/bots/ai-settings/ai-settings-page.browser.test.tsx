@@ -547,6 +547,7 @@ function stubRevisionedServer() {
     label,
     hasApiKey: true,
     baseURL: `https://${id}.example/v1`,
+    providerFormat: "openai" as const,
     defaultModel: id.replace("provider", "model"),
     models: [{ id: id.replace("provider", "model") }],
   });

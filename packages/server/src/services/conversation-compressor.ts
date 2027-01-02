@@ -1,5 +1,6 @@
-import type { ConversationConfig } from "@cos-tool-bot/shared";
-import { DEFAULT_CONVERSATION_CONFIG } from "@cos-tool-bot/shared";
+import { createCachedAnthropic } from "@cos-tool-bot/bot";
+import type { AiProviderFormat, ConversationConfig } from "@cos-tool-bot/shared";
+import { DEFAULT_CONVERSATION_CONFIG, unsupportedProviderFormat } from "@cos-tool-bot/shared";
 import { createHash } from "node:crypto";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
@@ -96,7 +97,7 @@ interface CompressOptions {
   apiKey: string;
   baseURL: string;
   model: string;
-  providerFormat?: "openai" | "gemini";
+  providerFormat?: AiProviderFormat;
   logger: Logger;
   force?: boolean;
   keepRecent?: number;
@@ -271,6 +272,24 @@ async function runCompression(options: CompressOptions): Promise<"complete" | "f
   }
 }
 
+function createCompactionModel(
+  baseURL: string,
+  apiKey: string,
+  model: string,
+  providerFormat: AiProviderFormat = "openai",
+) {
+  switch (providerFormat) {
+    case "gemini":
+      return createGoogleGenerativeAI({ baseURL, apiKey })(model);
+    case "anthropic":
+      return createCachedAnthropic({ baseURL, apiKey })(model);
+    case "openai":
+      return createOpenAICompatible({ name: "custom", baseURL, apiKey })(model);
+    default:
+      return unsupportedProviderFormat(providerFormat);
+  }
+}
+
 async function compressWithLLM(
   botId: string,
   chatId: number,
@@ -279,7 +298,7 @@ async function compressWithLLM(
   apiKey: string,
   baseURL: string,
   model: string,
-  providerFormat?: "openai" | "gemini",
+  providerFormat?: AiProviderFormat,
   keepRecent = cfg.maxContextMessages,
   abortSignal?: AbortSignal,
 ) {
@@ -304,10 +323,7 @@ async function compressWithLLM(
     }
 
     const result = await generateText({
-      model:
-        providerFormat === "gemini"
-          ? createGoogleGenerativeAI({ baseURL, apiKey })(model)
-          : createOpenAICompatible({ name: "custom", baseURL, apiKey })(model),
+      model: createCompactionModel(baseURL, apiKey, model, providerFormat),
       messages: [
         { role: "system", content: SUMMARIZE_PROMPT },
         { role: "user", content: contextText },
