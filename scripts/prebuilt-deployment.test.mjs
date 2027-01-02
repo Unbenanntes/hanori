@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
@@ -129,7 +130,22 @@ test("publication maps every Compose build to a multi-architecture Dockerfile ta
   });
   expect(mergeStep("setup-buildx-action")).toBeDefined();
   expect(mergeStep("login-action").with.registry).toBe("ghcr.io");
-  expect(mergeStep("metadata-action").with.images).toBe(
-    "ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}",
-  );
+  const imageName = "${{ steps.image.outputs.name }}";
+  expect(buildStep("build-push-action").with.outputs).toContain(`name=${imageName},`);
+  expect(mergeStep("metadata-action").with.images).toBe(imageName);
+  expect(mergeJob.steps.at(-1).env.IMAGE_NAME).toBe(imageName);
+});
+
+test.each([
+  ["build", "${{ matrix.target.image }}"],
+  ["merge", "${{ matrix.image }}"],
+])("the %s job publishes under a lowercase image name", (job, image) => {
+  const step = workflow.jobs[job].steps.find(({ id }) => id === "image");
+  expect(step.env).toEqual({ IMAGE: image });
+  const script = `GITHUB_OUTPUT=$(mktemp)\n${step.run}\ncat "$GITHUB_OUTPUT"; rm "$GITHUB_OUTPUT"`;
+  const output = execFileSync("bash", ["-euc", script], {
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, GITHUB_REPOSITORY_OWNER: "Example-Org", IMAGE: "hanori" },
+  });
+  expect(output).toBe("name=ghcr.io/example-org/hanori\n");
 });
