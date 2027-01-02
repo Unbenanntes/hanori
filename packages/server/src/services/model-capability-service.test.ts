@@ -48,12 +48,21 @@ it("recognizes Claude models behind Amazon Bedrock prefixes", async () => {
             reasoning: true,
             modalities: { input: ["text", "image"] },
           },
+          "claude-haiku-4-5": {
+            tool_call: true,
+            reasoning: true,
+            modalities: { input: ["text", "image"] },
+          },
         },
       },
     }),
   );
   await service.init();
-  for (const id of ["eu.anthropic.claude-haiku-5-5", "anthropic.claude-haiku-5-5"]) {
+  for (const id of [
+    "eu.anthropic.claude-haiku-5-5",
+    "anthropic.claude-haiku-5-5",
+    "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+  ]) {
     expect(service.inferCapabilities(id)).toEqual(["vision", "tool_calling", "reasoning", "code"]);
   }
 });

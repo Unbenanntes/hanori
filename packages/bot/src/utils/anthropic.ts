@@ -4,7 +4,10 @@ import { createModelFetch } from "./model-fetch.js";
 
 type CallOptions = Parameters<NonNullable<LanguageModelMiddleware["transformParams"]>>[0]["params"];
 
-/** Thinking counts toward this cap. Without it the SDK requests the model's maximum (128K). */
+/**
+ * Adaptive thinking counts toward this cap; the SDK adds a fixed thinking budget on top.
+ * Without the cap the SDK requests the model's maximum (up to 128K).
+ */
 const DEFAULT_MAX_OUTPUT_TOKENS = 16_384;
 
 function withCache<T extends { providerOptions?: CallOptions["providerOptions"] }>(item: T): T {
@@ -28,6 +31,24 @@ function withValidToolCallIds(prompt: CallOptions["prompt"]): CallOptions["promp
     if (message.role === "tool") return { ...message, content: message.content.map(fix) };
     return message;
   });
+}
+
+/**
+ * Callers log and store model errors as they are. Remove the key from a rejected request's
+ * body before the SDK copies it into the error.
+ */
+function createKeySafeFetch(
+  apiKey: string,
+  fetchImpl?: typeof globalThis.fetch,
+): typeof globalThis.fetch {
+  const modelFetch = createModelFetch(fetchImpl);
+  return async (input, init) => {
+    const response = await modelFetch(input, init);
+    if (response.ok || !apiKey) return response;
+    const { status, statusText, headers } = response;
+    const body = (await response.text()).replaceAll(apiKey, "[REDACTED]");
+    return new Response(body, { status, statusText, headers });
+  };
 }
 
 /** Cache the two stable prefix levels: tool definitions, then the leading system prompt. */
@@ -58,7 +79,22 @@ export function createCachedAnthropic(settings: {
   apiKey: string;
   fetch?: typeof globalThis.fetch;
 }): (modelId: string) => ReturnType<typeof wrapLanguageModel> {
-  const anthropic = createAnthropic({ ...settings, fetch: createModelFetch(settings.fetch) });
+  const anthropic = createAnthropic({
+    ...settings,
+    fetch: createKeySafeFetch(settings.apiKey, settings.fetch),
+  });
+  const keyCheck: LanguageModelMiddleware = {
+    specificationVersion: "v3",
+    transformParams: async ({ params }) => {
+      // The runtime's own error for an invalid header value quotes the whole key.
+      if (/[^\x20-\x7e]/.test(settings.apiKey.trim()))
+        throw new Error("The API key contains a line break or another invalid character");
+      return params;
+    },
+  };
   return (modelId) =>
-    wrapLanguageModel({ model: anthropic(modelId), middleware: promptCacheMiddleware });
+    wrapLanguageModel({
+      model: anthropic(modelId),
+      middleware: [keyCheck, promptCacheMiddleware],
+    });
 }

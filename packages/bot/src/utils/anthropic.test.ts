@@ -1,3 +1,4 @@
+import type { ModelEntry } from "@cos-tool-bot/shared";
 import { APICallError, generateText, stepCountIs, streamText, tool } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -7,6 +8,7 @@ import { extractCacheTokenUsage } from "./cache-usage.js";
 import { buildModelProviderOptions } from "./model-options.js";
 
 const BASE_URL = "https://api.anthropic.com/v1/";
+const BEDROCK_URL = "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1";
 const SONNET = "claude-sonnet-5-6";
 const HAIKU = "claude-haiku-5-5";
 const ok = { content: [{ type: "text" as const, text: "ok" }] };
@@ -154,22 +156,56 @@ describe("native Anthropic requests", () => {
     ).not.toContain("offline-key");
   });
 
+  it("removes a key that the service repeats in its error", async () => {
+    const { fetch } = createOfflineAnthropic([
+      Response.json(
+        {
+          type: "error",
+          error: { type: "authentication_error", message: "invalid x-api-key: offline-key" },
+        },
+        { status: 401, headers: { "request-id": "req_1" } },
+      ),
+    ]);
+    const error = await generateText({ model: model(fetch), prompt: "hi", maxRetries: 0 }).catch(
+      (reason: unknown) => reason,
+    );
+    const failure = error as APICallError;
+    expect(failure.statusCode).toBe(401);
+    expect(failure.message).toBe("invalid x-api-key: [REDACTED]");
+    expect(failure.responseHeaders?.["request-id"]).toBe("req_1");
+    expect(JSON.stringify([{ ...failure }, failure.stack])).not.toContain("offline-key");
+  });
+
+  it("does not quote a key that cannot be sent", async () => {
+    const { fetch, requests } = createOfflineAnthropic([ok]);
+    const broken = createCachedAnthropic({
+      baseURL: BEDROCK_URL,
+      apiKey: "offline-key\nsecond-line",
+      fetch,
+    })(HAIKU);
+    const error = await generateText({ model: broken, prompt: "hi" }).catch(
+      (reason: unknown) => reason,
+    );
+    expect(String(error)).toContain("invalid character");
+    expect(`${String(error)}${(error as Error).stack}`).not.toContain("offline-key");
+    expect(requests).toHaveLength(0);
+  });
+
   it.each([
+    "global.anthropic.claude-sonnet-4-6",
+    "global.anthropic.claude-haiku-4-5-20251001-v1:0",
     "eu.anthropic.claude-haiku-5-5",
     "global.anthropic.claude-haiku-5-5",
     "global.anthropic.claude-sonnet-5-6",
   ])("calls Amazon Bedrock's Messages endpoint with %s", async (modelId) => {
     const { fetch, requests } = createOfflineAnthropic([ok]);
-    await generateText({
-      model: model(
-        fetch,
-        modelId,
-        "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1",
-      ),
+    const result = streamText({
+      model: model(fetch, modelId, BEDROCK_URL),
       tools,
       system: "static",
       prompt: "hi",
     });
+    expect(await result.text).toBe("ok");
     const [request] = requests;
     expect(request!.url).toBe(
       "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1/messages",
@@ -177,59 +213,86 @@ describe("native Anthropic requests", () => {
     expect(request!.headers.get("x-api-key")).toBe("offline-key");
     expect(request!.body.model).toBe(modelId);
     expect(cacheMarkers(request!.body)).toHaveLength(2);
+    expect(JSON.stringify(request!.body)).not.toContain("eager_input_streaming");
+    expect(request!.body.max_tokens).toBe(16_384);
   });
 });
 
-describe("thinking settings", () => {
-  const adaptiveOnly = {
+describe("thinking and temperature by model generation", () => {
+  const adaptive = { type: "adaptive" };
+  const bound = {
     type: "adaptive",
     // The SDK's default for this model: drop unusable thinking instead of failing the request.
     block_binding: { prefix_mismatch_behavior: "drop_block" },
   };
-  it.each([
-    { name: "unset", entry: {}, sonnet: adaptiveOnly, haiku: undefined },
-    {
-      name: "enabled with a budget",
-      entry: { thinking: "enabled" as const, thinkingBudget: 2_048 },
-      sonnet: adaptiveOnly,
-      haiku: { type: "adaptive" },
-    },
-    {
-      name: "enabled without a budget",
-      entry: { thinking: "enabled" as const },
-      sonnet: adaptiveOnly,
-      haiku: { type: "adaptive" },
-    },
-    {
-      name: "disabled",
-      entry: { thinking: "disabled" as const },
-      sonnet: adaptiveOnly,
-      haiku: { type: "disabled" },
-    },
-  ])("sends a value both models accept when $name", async ({ entry, sonnet, haiku }) => {
-    const { fetch, requests } = createOfflineAnthropic([ok, ok]);
-    for (const id of [SONNET, HAIKU]) {
-      await generateText({
-        model: model(fetch, id),
-        prompt: "hi",
-        providerOptions: buildModelProviderOptions({ id, ...entry }, "anthropic"),
-      });
-    }
-    expect(requests.map((request) => request.body.thinking)).toEqual([sonnet, haiku]);
-  });
+  const disabled = { type: "disabled" };
+  const budget = (budget_tokens: number) => ({ type: "enabled", budget_tokens });
 
-  it("keeps a budget for a model that takes one", async () => {
+  const fixedBudget = { unset: undefined, on: budget(4_096), budget: budget(2_048), off: disabled };
+  const either = { unset: undefined, on: adaptive, budget: budget(2_048), off: disabled };
+  const adaptiveOnly = { unset: undefined, on: adaptive, budget: adaptive, off: disabled };
+  const alwaysOn = { unset: bound, on: bound, budget: bound, off: bound };
+
+  const settings = {
+    unset: {},
+    on: { thinking: "enabled" },
+    budget: { thinking: "enabled", thinkingBudget: 2_048 },
+    off: { thinking: "disabled" },
+  } as const;
+
+  async function send(id: string, entry: Partial<ModelEntry>, temperature?: number) {
     const { fetch, requests } = createOfflineAnthropic([ok]);
-    const id = "claude-haiku-4-5";
     await generateText({
       model: model(fetch, id),
       prompt: "hi",
-      providerOptions: buildModelProviderOptions(
-        { id, thinking: "enabled", thinkingBudget: 2_048 },
-        "anthropic",
-      ),
+      temperature,
+      providerOptions: buildModelProviderOptions({ id, ...entry }, "anthropic"),
     });
-    expect(requests[0]!.body.thinking).toEqual({ type: "enabled", budget_tokens: 2_048 });
+    return requests[0]!.body;
+  }
+
+  it.each([
+    ["claude-3-7-sonnet-20250219", fixedBudget],
+    ["claude-sonnet-4-20250514", fixedBudget],
+    ["claude-opus-4-5-20251101", fixedBudget],
+    ["claude-haiku-4-5", fixedBudget],
+    ["claude-haiku-4-5-20251001", fixedBudget],
+    ["global.anthropic.claude-haiku-4-5-20251001-v1:0", fixedBudget],
+    ["claude-sonnet-4-6", either],
+    ["global.anthropic.claude-sonnet-4-6", either],
+    ["eu.anthropic.claude-opus-4-6-v1", either],
+    ["claude-opus-4-7", adaptiveOnly],
+    ["global.anthropic.claude-opus-4-8", adaptiveOnly],
+    ["claude-sonnet-5", adaptiveOnly],
+    ["claude-opus-5", adaptiveOnly],
+    ["claude-haiku-5-5", adaptiveOnly],
+    ["eu.anthropic.claude-haiku-5-5", adaptiveOnly],
+    ["claude-sonnet-5-6", alwaysOn],
+    ["global.anthropic.claude-sonnet-5-6", alwaysOn],
+  ])("sends %s only thinking settings it accepts", async (id, expected) => {
+    for (const name of ["unset", "on", "budget", "off"] as const) {
+      expect((await send(id, settings[name])).thinking, name).toEqual(expected[name]);
+    }
+  });
+
+  it("adds a fixed budget to the output limit", async () => {
+    const body = await send("claude-haiku-4-5", settings.on);
+    expect(body.max_tokens).toBe(16_384 + 4_096);
+  });
+
+  it.each([
+    ["claude-sonnet-4-6", 0.3],
+    ["global.anthropic.claude-sonnet-4-6", 0.3],
+    ["claude-haiku-4-5", 0.3],
+    ["global.anthropic.claude-haiku-4-5-20251001-v1:0", 0.3],
+    ["claude-haiku-5-5", undefined],
+    ["global.anthropic.claude-sonnet-5-6", undefined],
+  ])("sends %s the configured temperature only if it takes one", async (id, expected) => {
+    expect((await send(id, {}, 0.3)).temperature).toBe(expected);
+    expect((await send(id, settings.off, 0.3)).temperature).toBe(expected);
+    expect(await send(id, {})).not.toHaveProperty("temperature");
+    // With thinking, every Claude model only accepts the default.
+    expect((await send(id, settings.on, 0.3)).temperature).toBeUndefined();
   });
 });
 

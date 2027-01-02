@@ -279,13 +279,23 @@ describe("switching providers inside a turn", () => {
 
   const bedrock = "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic/v1";
   it.each([
-    { from: "Bedrock", to: "Anthropic", urls: [bedrock, "https://api.anthropic.com/v1"] },
-    { from: "Anthropic", to: "Bedrock", urls: ["https://api.anthropic.com/v1", bedrock] },
-  ])("leaves out $from thinking after switching to $to", async ({ urls }) => {
+    {
+      from: "Bedrock",
+      to: "Anthropic",
+      urls: [bedrock, "https://api.anthropic.com/v1"],
+      models: ["global.anthropic.claude-sonnet-4-6", "claude-haiku-5-5"],
+    },
+    {
+      from: "Anthropic",
+      to: "Bedrock",
+      urls: ["https://api.anthropic.com/v1", bedrock],
+      models: ["claude-sonnet-5-6", "global.anthropic.claude-haiku-4-5-20251001-v1:0"],
+    },
+  ])("leaves out $from thinking after switching to $to", async ({ urls, models }) => {
     const primary = claude(
       [{ content: [thinking("old"), text("Looking."), call("toolu_1")] }, overloaded()],
       "first",
-      "eu.anthropic.claude-haiku-5-5",
+      models[0],
       urls[0],
     );
     const fallback = claude(
@@ -294,13 +304,14 @@ describe("switching providers inside a turn", () => {
         { content: [thinking("new-2"), text("Done.")] },
       ],
       "second",
-      "claude-haiku-5-5",
+      models[1],
       urls[1],
     );
     await runTurn(primary.selection, { fallback: fallback.selection });
 
     const [first, second] = fallback.requests.map((request) => request.body);
     expect(contentTypes(first!)).toEqual([["text"], ["text", "tool_use"], ["tool_result"]]);
+    expect(JSON.stringify(first!.messages)).toContain("result toolu_1");
     expect(contentTypes(second!)).toEqual([
       ["text"],
       ["text", "tool_use"],
