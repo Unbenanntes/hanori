@@ -45,4 +45,18 @@ const override = process.env.APP_VERSION?.trim();
 const version =
   override && SHA_PATTERN.test(override) ? override.toLowerCase() : await resolveGitCommit();
 await writeFile(resolve(repositoryRoot, "deployment-version"), `${version}\n`, { mode: 0o644 });
+
+// Shown in the panel. Everything except the time and the product version is optional.
+const { version: release } = JSON.parse(await readTrimmed(resolve(repositoryRoot, "package.json")));
+const commits = process.env.COMMITS_SINCE_RELEASE?.trim() ?? "";
+const repository = process.env.SOURCE_REPOSITORY?.trim() ?? "";
+const buildInfo = {
+  release: release ?? null,
+  commitsSinceRelease: /^\d{1,6}$/.test(commits) ? Number(commits) : null,
+  builtAt: new Date().toISOString(),
+  repository: /^[\w.-]+\/[\w.-]+$/.test(repository) ? repository : null,
+};
+await writeFile(resolve(repositoryRoot, "build-info.json"), `${JSON.stringify(buildInfo)}\n`, {
+  mode: 0o644,
+});
 process.stdout.write(`Embedded deployment version ${version}\n`);

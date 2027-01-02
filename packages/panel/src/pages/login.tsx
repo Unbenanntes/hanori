@@ -1,3 +1,4 @@
+import { BuildVersion } from "@/components/build-version";
 import { Button } from "@/components/ui/button";
 import { HanoriMark } from "@/components/hanori-mark";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -176,7 +177,7 @@ export function LoginPage() {
           </CardContent>
         </Card>
       </main>
-      <footer className="login-footer text-muted-foreground flex items-center gap-4 text-sm">
+      <footer className="login-footer text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <a
           href="/docs/"
           className="hover:text-foreground focus-visible:ring-ring rounded-sm underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:outline-none"
@@ -190,6 +191,7 @@ export function LoginPage() {
         >
           {t("common:navigation.changelog")}
         </a>
+        <BuildVersion showTime className="w-full text-center text-xs" />
       </footer>
     </div>
   );

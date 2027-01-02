@@ -409,6 +409,15 @@ describe("production HTTP policy", () => {
       version: TEST_SHA,
     });
 
+    // The sign-in page reads this before a session exists.
+    const build = await app.request("/api/build-info");
+    expect(build.status).toBe(200);
+    expect(build.headers.get("cache-control")).toBe("no-store");
+    await expect(build.json()).resolves.toEqual({
+      ok: true,
+      data: { release: null, commitsSinceRelease: null, commit: TEST_SHA, builtAt: null },
+    });
+
     runtimeHealth.markReady();
     const ready = await app.request("/api/health/ready");
     expect(ready.status).toBe(200);
